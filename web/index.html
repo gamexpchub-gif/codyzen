@@ -26,6 +26,12 @@
       <header class="topbar">
         <button class="icon-btn menu" id="menuBtn" type="button" aria-label="মেনু">☰</button>
         <h1 id="chatTitle">নতুন চ্যাট</h1>
+        <div class="model-picker">
+          <button class="model-btn" id="modelBtn" type="button" aria-haspopup="listbox" aria-expanded="false">
+            <span id="modelName">CodyZen</span> <span aria-hidden="true">▾</span>
+          </button>
+          <div class="model-menu" id="modelMenu" role="listbox" hidden></div>
+        </div>
       </header>
 
       <section class="messages" id="messages" aria-live="polite">

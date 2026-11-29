@@ -3,6 +3,8 @@
 
 const API = ""; // একই সার্ভার থেকে website চললে খালি রাখুন
 const STORE_KEY = "codyzen.chats.v1";
+const MODEL_KEY = "codyzen.model";
+const TIER_LABEL = { free: "Free", pro: "Pro", max: "Max" };
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -10,11 +12,15 @@ const els = {
   newChat: $("newChat"), chatList: $("chatList"), status: $("status"),
   title: $("chatTitle"), messages: $("messages"), welcome: $("welcome"),
   composer: $("composer"), input: $("input"), send: $("sendBtn"),
+  modelBtn: $("modelBtn"), modelName: $("modelName"), modelMenu: $("modelMenu"),
 };
 
 let chats = load();
 let currentId = chats[0]?.id ?? null;
 let controller = null; // চলমান উত্তর থামানোর জন্য
+let models = [];       // সার্ভার থেকে আসা CodyZen মডেলের তালিকা
+let selectedModel = null;
+try { selectedModel = localStorage.getItem(MODEL_KEY); } catch { /* storage বন্ধ */ }
 
 // ---------------------------------------------------------------------------
 // সেভ / লোড
@@ -115,9 +121,15 @@ function messageEl(m) {
   const bubble = document.createElement("div");
   bubble.className = "bubble";
   if (m.role === "user") bubble.textContent = m.content;
-  else bubble.innerHTML = renderMarkdown(m.content);
+  else bubble.innerHTML = botHTML(m);
   row.append(bubble);
   return row;
+}
+
+// কোন মডেল উত্তর দিয়েছে, সেটা উত্তরের ওপরে ছোট করে দেখানো
+function botHTML(m) {
+  const label = m.model ? `<div class="msg-model">${esc(m.model)}</div>` : "";
+  return label + renderMarkdown(m.content);
 }
 
 function renderMessages() {
@@ -161,7 +173,7 @@ async function send(text) {
     const res = await fetch(`${API}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: history }),
+      body: JSON.stringify({ messages: history, model: selectedModel }),
       signal: controller.signal,
     });
     if (!res.ok) {
@@ -183,10 +195,11 @@ async function send(text) {
         if (!line) continue;
         const ev = JSON.parse(line);
         if (ev.error) throw new Error(ev.error);
+        if (ev.model) { reply.model = ev.model; bubble.innerHTML = botHTML(reply); }
         if (ev.delta) {
           reply.content += ev.delta;
           const atBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 80;
-          bubble.innerHTML = renderMarkdown(reply.content);
+          bubble.innerHTML = botHTML(reply);
           if (atBottom) scrollDown();
         }
       }
@@ -219,6 +232,64 @@ function setBusy(busy) {
 function updateSendState() {
   els.send.disabled = !controller && !els.input.value.trim();
 }
+
+// ---------------------------------------------------------------------------
+// মডেল বেছে নেওয়া (Spark / Flow / Summit)
+// ---------------------------------------------------------------------------
+async function loadModels() {
+  try {
+    const r = await fetch(`${API}/api/models`);
+    const data = await r.json();
+    models = data.models;
+    const chosen = models.find((m) => m.id === selectedModel);
+    if (!chosen || chosen.status === "off") selectedModel = data.default;
+  } catch {
+    models = [];
+  }
+  renderModelPicker();
+}
+
+function renderModelPicker() {
+  const cur = models.find((m) => m.id === selectedModel);
+  els.modelName.textContent = cur ? cur.name.replace(/^CodyZen /, "") : "CodyZen";
+  els.modelMenu.innerHTML = "";
+  for (const m of models) {
+    const opt = document.createElement("button");
+    opt.type = "button";
+    opt.className = "model-opt";
+    opt.setAttribute("role", "option");
+    opt.setAttribute("aria-selected", String(m.id === selectedModel));
+    opt.disabled = m.status === "off";
+    const status = m.id === selectedModel ? "✓" : m.status === "ready" ? "" : m.detail;
+    opt.innerHTML =
+      `<span class="n">${esc(m.name)}<span class="tier ${esc(m.tier)}">${esc(TIER_LABEL[m.tier] ?? m.tier)}</span></span>` +
+      `<span class="s">${esc(status)}</span><span class="t">${esc(m.tagline)}</span>`;
+    opt.onclick = () => {
+      selectedModel = m.id;
+      try { localStorage.setItem(MODEL_KEY, m.id); } catch { /* storage বন্ধ */ }
+      renderModelPicker();
+      toggleModelMenu(false);
+    };
+    els.modelMenu.append(opt);
+  }
+}
+
+function toggleModelMenu(open) {
+  els.modelMenu.hidden = !open;
+  els.modelBtn.setAttribute("aria-expanded", String(open));
+}
+
+els.modelBtn.onclick = (e) => {
+  e.stopPropagation();
+  toggleModelMenu(els.modelMenu.hidden);
+  if (!els.modelMenu.hidden) loadModels();
+};
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".model-picker")) toggleModelMenu(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") toggleModelMenu(false);
+});
 
 // ---------------------------------------------------------------------------
 // সার্ভারের অবস্থা
@@ -288,5 +359,6 @@ els.messages.addEventListener("click", async (e) => {
 
 renderAll();
 updateSendState();
+loadModels();
 checkHealth();
-setInterval(checkHealth, 30_000);
+setInterval(() => { checkHealth(); loadModels(); }, 30_000);

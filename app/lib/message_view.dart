@@ -19,7 +19,9 @@ class MessageView extends StatelessWidget {
       return Align(
         alignment: Alignment.centerRight,
         child: Container(
-          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.85),
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * 0.85,
+          ),
           margin: const EdgeInsets.only(bottom: 16, left: 40),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
@@ -31,7 +33,10 @@ class MessageView extends StatelessWidget {
               bottomRight: Radius.circular(4),
             ),
           ),
-          child: SelectableText(message.content, style: TextStyle(color: scheme.onPrimary, height: 1.5)),
+          child: SelectableText(
+            message.content,
+            style: TextStyle(color: scheme.onPrimary, height: 1.5),
+          ),
         ),
       );
     }
@@ -41,16 +46,29 @@ class MessageView extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: _parts(text).map((p) {
-          if (p.isCode) return _CodeBlock(code: p.text, lang: p.lang);
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: SelectableText(
-              p.text,
-              style: TextStyle(height: 1.6, color: message.error ? scheme.error : scheme.onSurface),
+        children: [
+          if (message.model != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                message.model!,
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              ),
             ),
-          );
-        }).toList(),
+          ..._parts(text).map((p) {
+            if (p.isCode) return _CodeBlock(code: p.text, lang: p.lang);
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: SelectableText(
+                p.text,
+                style: TextStyle(
+                  height: 1.6,
+                  color: message.error ? scheme.error : scheme.onSurface,
+                ),
+              ),
+            );
+          }),
+        ],
       ),
     );
   }
@@ -74,10 +92,15 @@ List<_Part> _parts(String content) {
       final nl = piece.indexOf('\n');
       final lang = nl == -1 ? '' : piece.substring(0, nl).trim();
       final code = nl == -1 ? piece : piece.substring(nl + 1);
-      out.add(_Part(code.replaceAll(RegExp(r'\n$'), ''), isCode: true, lang: lang));
+      out.add(
+        _Part(code.replaceAll(RegExp(r'\n$'), ''), isCode: true, lang: lang),
+      );
     } else if (piece.trim().isNotEmpty) {
       // **bold** আর `code` চিহ্নগুলো সরিয়ে পড়তে সহজ করা
-      final clean = piece.trim().replaceAll('**', '').replaceAllMapped(RegExp(r'`([^`\n]+)`'), (m) => m[1]!);
+      final clean = piece
+          .trim()
+          .replaceAll('**', '')
+          .replaceAllMapped(RegExp(r'`([^`\n]+)`'), (m) => m[1]!);
       out.add(_Part(clean));
     }
   }
@@ -94,7 +117,10 @@ class _CodeBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(color: const Color(0xFF0B0F17), borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0B0F17),
+        borderRadius: BorderRadius.circular(10),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -102,17 +128,33 @@ class _CodeBlock extends StatelessWidget {
             padding: const EdgeInsets.only(left: 12),
             child: Row(
               children: [
-                Text(lang.isEmpty ? 'code' : lang, style: const TextStyle(color: Color(0xFF8B95A7), fontSize: 12)),
+                Text(
+                  lang.isEmpty ? 'code' : lang,
+                  style: const TextStyle(
+                    color: Color(0xFF8B95A7),
+                    fontSize: 12,
+                  ),
+                ),
                 const Spacer(),
                 TextButton.icon(
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: code));
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('কোড কপি হয়েছে'), duration: Duration(seconds: 1)),
+                      const SnackBar(
+                        content: Text('কোড কপি হয়েছে'),
+                        duration: Duration(seconds: 1),
+                      ),
                     );
                   },
-                  icon: const Icon(Icons.copy, size: 14, color: Color(0xFF8B95A7)),
-                  label: const Text('কপি', style: TextStyle(color: Color(0xFF8B95A7), fontSize: 12)),
+                  icon: const Icon(
+                    Icons.copy,
+                    size: 14,
+                    color: Color(0xFF8B95A7),
+                  ),
+                  label: const Text(
+                    'কপি',
+                    style: TextStyle(color: Color(0xFF8B95A7), fontSize: 12),
+                  ),
                 ),
               ],
             ),
@@ -123,7 +165,12 @@ class _CodeBlock extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             child: SelectableText(
               code,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 13, color: Color(0xFFE6E9F0), height: 1.5),
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 13,
+                color: Color(0xFFE6E9F0),
+                height: 1.5,
+              ),
             ),
           ),
         ],

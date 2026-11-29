@@ -29,7 +29,10 @@ class CodyZenApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: _brand)),
       darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: _brand, brightness: Brightness.dark),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: _brand,
+          brightness: Brightness.dark,
+        ),
         scaffoldBackgroundColor: const Color(0xFF0D1117),
       ),
       home: ChatScreen(store: store),
@@ -54,6 +57,8 @@ class _ChatScreenState extends State<ChatScreen> {
   Chat? _current;
   late CodyZenApi _api;
   HealthStatus? _health;
+  List<ModelInfo> _models = [];
+  String? _selectedModel;
   bool _busy = false;
   Timer? _healthTimer;
 
@@ -63,9 +68,13 @@ class _ChatScreenState extends State<ChatScreen> {
     _chats = widget.store.loadChats();
     _current = _chats.isEmpty ? null : _chats.first;
     _api = CodyZenApi(widget.store.server);
+    _selectedModel = widget.store.model;
     _input.addListener(() => setState(() {}));
-    _checkHealth();
-    _healthTimer = Timer.periodic(const Duration(seconds: 30), (_) => _checkHealth());
+    _refresh();
+    _healthTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _refresh(),
+    );
   }
 
   @override
@@ -77,10 +86,29 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
+  Future<void> _refresh() async {
+    await Future.wait([_checkHealth(), _loadModels()]);
+  }
+
   Future<void> _checkHealth() async {
     final h = await _api.health();
     if (mounted) setState(() => _health = h);
   }
+
+  Future<void> _loadModels() async {
+    final list = await _api.models();
+    if (!mounted || list == null) return;
+    setState(() {
+      _models = list.models;
+      final chosen = _models.where((m) => m.id == _selectedModel).firstOrNull;
+      if (chosen == null || chosen.status == 'off') {
+        _selectedModel = list.defaultId;
+      }
+    });
+  }
+
+  ModelInfo? get _currentModel =>
+      _models.where((m) => m.id == _selectedModel).firstOrNull;
 
   void _scrollDown() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -113,7 +141,12 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollDown();
 
     try {
-      await for (final delta in _api.chat(history)) {
+      final stream = _api.chat(
+        history,
+        model: _selectedModel,
+        onModel: (name) => setState(() => reply.model = name),
+      );
+      await for (final delta in stream) {
         if (!mounted) return;
         setState(() => reply.content += delta);
         _scrollDown();
@@ -155,11 +188,19 @@ class _ChatScreenState extends State<ChatScreen> {
           controller: ctrl,
           keyboardType: TextInputType.url,
           autocorrect: false,
-          decoration: const InputDecoration(hintText: 'https://your-domain.com'),
+          decoration: const InputDecoration(
+            hintText: 'https://your-domain.com',
+          ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('সেভ')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('বাতিল'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text),
+            child: const Text('সেভ'),
+          ),
         ],
       ),
     );
@@ -170,8 +211,9 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       _api = CodyZenApi(widget.store.server);
       _health = null;
+      _models = [];
     });
-    _checkHealth();
+    _refresh();
   }
 
   @override
@@ -181,8 +223,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_current?.title ?? 'CodyZen AI', overflow: TextOverflow.ellipsis),
+        title: Text(
+          _current?.title ?? 'CodyZen AI',
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
+          _buildModelPicker(scheme),
           IconButton(
             tooltip: 'নতুন চ্যাট',
             icon: const Icon(Icons.add_comment_outlined),
@@ -208,6 +254,77 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
             ),
             _buildComposer(scheme),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModelPicker(ColorScheme scheme) {
+    final current = _currentModel;
+    return PopupMenuButton<String>(
+      tooltip: 'মডেল বেছে নিন',
+      enabled: _models.isNotEmpty && !_busy,
+      onOpened: _loadModels,
+      initialValue: _selectedModel,
+      onSelected: (id) {
+        setState(() => _selectedModel = id);
+        widget.store.setModel(id);
+      },
+      itemBuilder: (_) => [
+        for (final m in _models)
+          PopupMenuItem<String>(
+            value: m.id,
+            enabled: m.status != 'off',
+            child: SizedBox(
+              width: 260,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        m.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(width: 6),
+                      _TierBadge(tier: m.tier),
+                      const Spacer(),
+                      if (m.id == _selectedModel)
+                        Icon(Icons.check, size: 18, color: scheme.primary)
+                      else if (m.status != 'ready')
+                        Text(
+                          m.detail,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    m.tagline,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              current?.shortName ?? 'CodyZen',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const Icon(Icons.arrow_drop_down),
           ],
         ),
       ),
@@ -244,7 +361,9 @@ class _ChatScreenState extends State<ChatScreen> {
               child: _busy
                   ? IconButton.filled(
                       tooltip: 'থামান',
-                      style: IconButton.styleFrom(backgroundColor: scheme.error),
+                      style: IconButton.styleFrom(
+                        backgroundColor: scheme.error,
+                      ),
                       icon: const Icon(Icons.stop),
                       onPressed: _stop,
                     )
@@ -268,7 +387,9 @@ class _ChatScreenState extends State<ChatScreen> {
       'error' => scheme.error,
       _ => Colors.grey,
     };
-    final statusText = h == null ? 'সংযোগ হচ্ছে…' : (h.status == 'ok' ? 'অনলাইন · ${h.model}' : h.detail);
+    final statusText = h == null
+        ? 'সংযোগ হচ্ছে…'
+        : (h.status == 'ok' ? 'অনলাইন · ${h.model}' : h.detail);
 
     return Drawer(
       child: SafeArea(
@@ -276,7 +397,10 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             ListTile(
               leading: Image.asset('assets/icon.png', width: 32, height: 32),
-              title: const Text('CodyZen AI', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              title: const Text(
+                'CodyZen AI',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+              ),
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -302,7 +426,11 @@ class _ChatScreenState extends State<ChatScreen> {
                     ListTile(
                       dense: true,
                       selected: c == _current,
-                      title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      title: Text(
+                        c.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       onTap: _busy
                           ? null
                           : () {
@@ -323,15 +451,50 @@ class _ChatScreenState extends State<ChatScreen> {
             ListTile(
               leading: Icon(Icons.circle, size: 12, color: statusColor),
               title: Text(statusText, style: const TextStyle(fontSize: 13)),
-              onTap: _checkHealth,
+              onTap: _refresh,
             ),
             ListTile(
               leading: const Icon(Icons.settings_outlined),
               title: const Text('সার্ভারের ঠিকানা'),
-              subtitle: Text(widget.store.server, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(
+                widget.store.server,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               onTap: _openSettings,
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TierBadge extends StatelessWidget {
+  const _TierBadge({required this.tier});
+
+  final String tier;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final (label, color) = switch (tier) {
+      'max' => ('Max', scheme.primary),
+      'pro' => ('Pro', scheme.tertiary),
+      _ => ('Free', scheme.onSurfaceVariant),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      decoration: BoxDecoration(
+        border: Border.all(color: color),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          color: color,
         ),
       ),
     );
@@ -377,7 +540,9 @@ class _Welcome extends StatelessWidget {
               style: OutlinedButton.styleFrom(
                 alignment: Alignment.centerLeft,
                 padding: const EdgeInsets.all(14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               onPressed: () => onPick(idea),
               child: Text(idea),

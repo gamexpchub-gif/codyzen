@@ -19,7 +19,15 @@
 Website / Android অ্যাপ  →  Caddy (HTTPS)  →  CodyZen server  →  Ollama (মডেল)
 ```
 
-এখন মডেল হিসেবে চলছে **Qwen2.5-Coder**। এটা open-source (Apache-2.0 লাইসেন্স), আর পুরোপুরি আপনার নিজের সার্ভারে চলে। পরে নিজের fine-tune করা CodyZen মডেল তৈরি হলে শুধু `CODYZEN_MODEL` বদলে দিলেই হবে।
+## CodyZen মডেল পরিবার
+
+| মডেল | কাজ | প্ল্যান |
+|---|---|---|
+| **CodyZen Summit** | সবচেয়ে শক্তিশালী, কঠিন কোড আর গভীর চিন্তার জন্য | Max |
+| **CodyZen Flow** | রোজকার কোডিংয়ের জন্য সেরা | Pro |
+| **CodyZen Spark** | সবচেয়ে দ্রুত | Free |
+
+Website আর অ্যাপের ওপরের মেনু থেকে মডেল বেছে নেওয়া যায়। এখন ভেতরে চলছে open-source **Qwen2.5-Coder** (Apache-2.0), পুরোপুরি আপনার নিজের সার্ভারে। প্ল্যান, দাম আর কোন মডেল কত দিনে তৈরি হবে, তার পুরো হিসাব আছে **[docs/models-and-plans.md](docs/models-and-plans.md)**-এ।
 
 ---
 
@@ -27,10 +35,11 @@ Website / Android অ্যাপ  →  Caddy (HTTPS)  →  CodyZen server  → 
 
 ### কেমন VPS লাগবে
 
-| মডেল | RAM | উত্তরের মান |
-|---|---|---|
-| `qwen2.5-coder:1.5b` | কমপক্ষে ৪ GB | শুরুর জন্য ঠিক আছে, CPU-তে চলে |
-| `qwen2.5-coder:7b` | ১৬ GB, অথবা GPU | অনেক ভালো |
+| `.env`-এ চালু মডেল (`CODYZEN_ENABLED`) | কী লাগবে |
+|---|---|
+| `spark` | কমপক্ষে ৪ GB RAM, CPU-তেই চলে |
+| `spark,flow` | কমপক্ষে ১৬ GB RAM |
+| `spark,flow,summit` | GPU সার্ভার, ২৪ GB+ VRAM |
 
 যেকোনো Ubuntu VPS চলবে, যেমন Hetzner, DigitalOcean, Contabo বা Vultr।
 
@@ -68,10 +77,10 @@ nano .env
 docker compose up -d --build
 ```
 
-প্রথমবার মডেল ডাউনলোড হতে কয়েক মিনিট লাগবে। অগ্রগতি দেখতে:
+প্রথমবার মডেল নিজে নিজে ডাউনলোড হবে, কয়েক মিনিট লাগবে। website-এর মডেল মেনুতে কত % হলো দেখা যাবে। লগ দেখতে:
 
 ```bash
-docker compose logs -f model-pull
+docker compose logs -f server
 ```
 
 ৫. ব্রাউজারে আপনার ডোমেইন (অথবা `http://VPS-এর-IP`) খুলুন। বাঁদিকের নিচে সবুজ বিন্দু দেখালে CodyZen প্রস্তুত।
@@ -142,10 +151,11 @@ uvicorn server.main:app --port 8000
 
 - [x] শূন্য থেকে Mini GPT (`training/`)
 - [x] CodyZen সার্ভার, website আর Android অ্যাপ
+- [x] মডেল পরিবার: Spark, Flow, Summit, আর মডেল বেছে নেওয়ার মেনু
+- [ ] প্ল্যান আর পেমেন্ট: লগইন, প্রতিদিনের সীমা, Razorpay / bKash
 - [ ] BPE tokenizer
 - [ ] কোড আর বহুভাষার ডেটা জোগাড়
 - [ ] LoRA দিয়ে fine-tune করে নিজের CodyZen মডেল
 - [ ] CodyZen Think: reasoning আর RL
 - [ ] CodyZen Memory: RAG আর vector database
 - [ ] CodyZen Fix: কোড চালিয়ে error ঠিক করার agent
-- [ ] ব্যবহারকারী লগইন
