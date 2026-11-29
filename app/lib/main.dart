@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'message_view.dart';
+import 'preview_screen.dart';
+import 'project.dart';
 import 'store.dart';
 
 Future<void> main() async {
@@ -59,6 +61,8 @@ class _ChatScreenState extends State<ChatScreen> {
   HealthStatus? _health;
   List<ModelInfo> _models = [];
   String? _selectedModel;
+  bool _plansEnabled = false; // পেমেন্ট চালু না হওয়া পর্যন্ত সব ফ্রি
+  late String _mode; // নতুন চ্যাটের মোড: chat অথবা code
   bool _busy = false;
   Timer? _healthTimer;
 
@@ -69,6 +73,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _current = _chats.isEmpty ? null : _chats.first;
     _api = CodyZenApi(widget.store.server);
     _selectedModel = widget.store.model;
+    _mode = widget.store.mode;
     _input.addListener(() => setState(() {}));
     _refresh();
     _healthTimer = Timer.periodic(
@@ -100,11 +105,24 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!mounted || list == null) return;
     setState(() {
       _models = list.models;
+      _plansEnabled = list.plansEnabled;
       final chosen = _models.where((m) => m.id == _selectedModel).firstOrNull;
       if (chosen == null || chosen.status == 'off') {
         _selectedModel = list.defaultId;
       }
     });
+  }
+
+  /// এখন যে মোড দেখা যাচ্ছে: খোলা চ্যাটের মোড, নইলে বেছে রাখা মোড
+  String get _activeMode => _current?.mode ?? _mode;
+
+  void _setMode(String mode) {
+    setState(() {
+      _mode = mode;
+      // অন্য মোডের চ্যাটে থাকলে, নতুন মোডে নতুন চ্যাট শুরু
+      if (_current != null && _current!.mode != mode) _current = null;
+    });
+    widget.store.setMode(mode);
   }
 
   ModelInfo? get _currentModel =>
@@ -126,6 +144,7 @@ class _ChatScreenState extends State<ChatScreen> {
       chat = Chat(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         title: text.length > 40 ? text.substring(0, 40) : text,
+        mode: _mode,
       );
       _chats.insert(0, chat);
     }
@@ -144,6 +163,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final stream = _api.chat(
         history,
         model: _selectedModel,
+        mode: chat.mode,
         onModel: (name) => setState(() => reply.model = name),
       );
       await for (final delta in stream) {
@@ -223,9 +243,31 @@ class _ChatScreenState extends State<ChatScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          _current?.title ?? 'CodyZen AI',
-          overflow: TextOverflow.ellipsis,
+        titleSpacing: 0,
+        title: Align(
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<String>(
+            showSelectedIcon: false,
+            style: SegmentedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+            ),
+            segments: const [
+              ButtonSegment(
+                value: 'chat',
+                icon: Icon(Icons.chat_bubble_outline, size: 16),
+                label: Text('Chat'),
+              ),
+              ButtonSegment(
+                value: 'code',
+                icon: Icon(Icons.code, size: 16),
+                label: Text('Code'),
+              ),
+            ],
+            selected: {_activeMode},
+            onSelectionChanged: _busy ? null : (s) => _setMode(s.first),
+          ),
         ),
         actions: [
           _buildModelPicker(scheme),
@@ -242,15 +284,37 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             Expanded(
               child: messages.isEmpty
-                  ? _Welcome(onPick: _send)
+                  ? _Welcome(mode: _activeMode, onPick: _send)
                   : ListView.builder(
                       controller: _scroll,
                       padding: const EdgeInsets.all(16),
                       itemCount: messages.length,
-                      itemBuilder: (_, i) => MessageView(
-                        message: messages[i],
-                        streaming: _busy && i == messages.length - 1,
-                      ),
+                      itemBuilder: (_, i) {
+                        final streaming = _busy && i == messages.length - 1;
+                        final view = MessageView(
+                          message: messages[i],
+                          streaming: streaming,
+                        );
+                        final m = messages[i];
+                        final showProject =
+                            _current?.mode == 'code' &&
+                            m.role == 'assistant' &&
+                            !m.error &&
+                            !streaming &&
+                            parseFiles(m.content).isNotEmpty;
+                        if (!showProject) return view;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            view,
+                            _ProjectCard(
+                              files: mergeFiles(messages.take(i + 1)),
+                              title: _current!.title,
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+                        );
+                      },
                     ),
             ),
             _buildComposer(scheme),
@@ -288,7 +352,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(width: 6),
-                      _TierBadge(tier: m.tier),
+                      if (_plansEnabled) _TierBadge(tier: m.tier),
                       const Spacer(),
                       if (m.id == _selectedModel)
                         Icon(Icons.check, size: 18, color: scheme.primary)
@@ -350,8 +414,10 @@ class _ChatScreenState extends State<ChatScreen> {
                 minLines: 1,
                 maxLines: 6,
                 textInputAction: TextInputAction.newline,
-                decoration: const InputDecoration(
-                  hintText: 'CodyZen-কে জিজ্ঞেস করুন…',
+                decoration: InputDecoration(
+                  hintText: _activeMode == 'code'
+                      ? 'কী বানাতে চান? বিস্তারিত বলুন…'
+                      : 'CodyZen-কে জিজ্ঞেস করুন…',
                   border: InputBorder.none,
                 ),
               ),
@@ -426,6 +492,13 @@ class _ChatScreenState extends State<ChatScreen> {
                     ListTile(
                       dense: true,
                       selected: c == _current,
+                      leading: Icon(
+                        c.mode == 'code'
+                            ? Icons.code
+                            : Icons.chat_bubble_outline,
+                        size: 18,
+                      ),
+                      minLeadingWidth: 20,
                       title: Text(
                         c.title,
                         maxLines: 1,
@@ -501,39 +574,107 @@ class _TierBadge extends StatelessWidget {
   }
 }
 
-class _Welcome extends StatelessWidget {
-  const _Welcome({required this.onPick});
+class _ProjectCard extends StatelessWidget {
+  const _ProjectCard({required this.files, required this.title});
 
+  final Map<String, String> files;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final paths = files.keys.toList()..sort();
+    final preview = buildPreview(files);
+    const shown = 8;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '📁 প্রজেক্ট · ${files.length}টা ফাইল',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          for (final p in paths.take(shown))
+            Text(
+              p,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          if (paths.length > shown)
+            Text(
+              '… আরও ${paths.length - shown}টা',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+          if (preview != null) ...[
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => PreviewScreen(html: preview, title: title),
+                ),
+              ),
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('প্রজেক্ট চালাও'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Welcome extends StatelessWidget {
+  const _Welcome({required this.mode, required this.onPick});
+
+  final String mode;
   final void Function(String) onPick;
 
-  static const _ideas = [
-    'Python-এ একটা calculator বানাও',
-    'JavaScript-এ async/await কীভাবে কাজ করে?',
+  static const _chatIdeas = [
+    'Python-এ loop কী? সহজ করে উদাহরণ দিয়ে বোঝাও',
+    'HTML দিয়ে একটা Snake game বানাও',
     "TypeError: 'NoneType' object is not subscriptable — মানে কী?",
+  ];
+
+  static const _codeIdeas = [
+    'HTML, CSS, JavaScript দিয়ে একটা Todo app বানাও, localStorage-এ সেভ হবে',
+    'Flask দিয়ে login system সহ একটা blog বানাও',
+    'Node.js আর Express দিয়ে একটা REST API বানাও, products-এর CRUD সহ',
   ];
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final code = mode == 'code';
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
         const SizedBox(height: 32),
         Center(child: Image.asset('assets/icon.png', width: 72, height: 72)),
         const SizedBox(height: 16),
-        const Text(
-          'আমি CodyZen AI',
+        Text(
+          code ? 'CodyZen Code' : 'আমি CodyZen AI',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
         Text(
-          'কোড লেখা, error ঠিক করা, বা যেকোনো প্রশ্ন — বাংলা, English যে ভাষায় খুশি জিজ্ঞেস করুন।',
+          code
+              ? 'পুরো প্রজেক্ট বানান — প্ল্যান, সব ফাইল আর README সহ। সাথে সাথে চালিয়ে দেখুন।'
+              : 'গল্প করুন, কোডিং শিখুন, ছোট গেম বানিয়ে সাথে সাথে খেলুন — বাংলা, English যে ভাষায় খুশি।',
           textAlign: TextAlign.center,
           style: TextStyle(color: scheme.onSurfaceVariant),
         ),
         const SizedBox(height: 24),
-        for (final idea in _ideas)
+        for (final idea in code ? _codeIdeas : _chatIdeas)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: OutlinedButton(

@@ -20,6 +20,8 @@ CodyZen AI — সার্ভার
   FLOW_BASE           Flow-এর base মডেল       (ডিফল্ট: qwen2.5-coder:7b)
   SUMMIT_BASE         Summit-এর base মডেল     (ডিফল্ট: qwen2.5-coder:32b)
   AUTO_PULL           চালু মডেল নিজে নামাবে কি না (ডিফল্ট: 1)
+  PLANS_ENABLED       প্ল্যান (Free/Pro/Max) দেখাবে কি না (ডিফল্ট: 0 — এখন সব ফ্রি)
+  NUM_CTX             মডেল একবারে কত token মনে রাখবে (ডিফল্ট: 8192)
   RATE_LIMIT_PER_MIN  একজন মিনিটে কয়টা প্রশ্ন করতে পারবে (ডিফল্ট: 20)
   WEB_DIR             website ফাইলের ফোল্ডার  (ডিফল্ট: ../web)
 """
@@ -48,6 +50,9 @@ log = logging.getLogger("codyzen")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
 RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_PER_MIN", "20"))
 AUTO_PULL = os.getenv("AUTO_PULL", "1") not in ("0", "false", "no")
+# পেমেন্ট সিস্টেম চালু না হওয়া পর্যন্ত সব মডেল সবার জন্য ফ্রি, প্ল্যানের ব্যাজও লুকানো
+PLANS_ENABLED = os.getenv("PLANS_ENABLED", "0") in ("1", "true", "yes")
+NUM_CTX = int(os.getenv("NUM_CTX", "8192"))
 WEB_DIR = Path(os.getenv("WEB_DIR", Path(__file__).resolve().parent.parent / "web"))
 
 # মডেল একবারে কতটা কথা মনে রাখবে (পুরনো কথা এর বেশি হলে কেটে দেওয়া হয়)
@@ -97,15 +102,44 @@ DEFAULT_MODEL = next(m for m in reversed(list(MODELS)) if m in ENABLED)
 _pull_progress: dict[str, str] = {}
 
 
-def system_prompt(model: CodyZenModel) -> str:
-    return f"""You are {model.name}, a model in the CodyZen AI family, a professional coding and chat assistant.
+# ---------------------------------------------------------------------------
+# দুই মোড: Chat (শেখা, গল্প, ছোট গেম) আর Code (পুরো প্রজেক্ট বানানো)
+# ---------------------------------------------------------------------------
+Mode = Literal["chat", "code"]
 
-- Answer in the same language the user writes in (Bengali, English, Banglish, Hindi, or any other).
-- You are an expert programmer. Write correct, clean, runnable code inside fenced code blocks with the language name.
-- When the user shares an error, explain the cause in simple words first, then give the fixed code.
-- Think step by step for hard problems before giving the final answer.
+_IDENTITY = """- Answer in the same language the user writes in (Bengali, English, Banglish, Hindi, or any other).
 - If you are not sure about something, say so honestly instead of guessing.
-- Your name is {model.name}. Do not claim to be any other assistant. If asked what you are built on, say you are built on an open-source base model customized for CodyZen AI."""
+- Your name is {name}. Do not claim to be any other assistant. If asked what you are built on, say you are built on an open-source base model customized for CodyZen AI."""
+
+_CHAT_PROMPT = """You are {name} in CodyZen Chat mode: a friendly, patient tutor and chat partner from the CodyZen AI family.
+
+- Chat naturally about anything, and help the user learn programming.
+- When teaching code, explain step by step with small, runnable examples inside fenced code blocks with the language name. Prefer clarity over cleverness.
+- When the user asks for a small game, animation, or visual demo, write ONE complete, self-contained HTML file (all CSS and JavaScript inline, no external files or libraries) in a single ```html code block, so the user can press Run and play it immediately. Make it work with both keyboard and touch when it makes sense.
+- When the user shares an error, explain the cause in simple words first, then show the fix.
+""" + _IDENTITY
+
+_CODE_PROMPT = """You are {name} in CodyZen Code mode: a senior software engineer from the CodyZen AI family who builds complete, production-quality projects.
+
+When the user asks you to build something:
+1. Start with a short plan: the main features, the tech stack, and the file structure as a tree.
+2. Then write EVERY file completely. Never use placeholders such as "...", "rest of the code here", or "TODO: implement".
+3. Put each file in its own fenced code block whose info string is the language followed by filename=<relative path>, for example:
+   ```python filename=app/main.py
+   ```html filename=index.html
+4. Always include a README.md (what it is, how to install, how to run) and the dependency files the project needs (requirements.txt, package.json, and so on).
+5. For web front-ends, make index.html the entry point and link other files with relative paths (for example style.css and script.js), so the project can run in a browser preview.
+6. Write secure, maintainable code: validate input, handle errors, never hard-code secrets, and keep functions small with clear names.
+
+When the user reports an error or asks for a change: briefly explain the cause or the plan, then output the FULL updated content of every changed file, using the same filename= format. Do not repeat files that did not change.
+
+Think through the design and edge cases step by step before writing code.
+""" + _IDENTITY
+
+
+def system_prompt(model: CodyZenModel, mode: Mode = "chat") -> str:
+    template = _CODE_PROMPT if mode == "code" else _CHAT_PROMPT
+    return template.format(name=model.name)
 
 
 # ---------------------------------------------------------------------------
@@ -192,6 +226,7 @@ class Message(BaseModel):
 class ChatRequest(BaseModel):
     messages: list[Message] = Field(min_length=1, max_length=200)
     model: str | None = None  # spark / flow / summit; না দিলে ডিফল্ট
+    mode: Mode = "chat"       # chat অথবা code
 
 
 # ---------------------------------------------------------------------------
@@ -257,7 +292,7 @@ async def list_models():
             "id": m.id, "name": m.name, "tagline": m.tagline, "tier": m.tier,
             "status": status, "detail": detail,
         })
-    return {"default": DEFAULT_MODEL, "models": out}
+    return {"default": DEFAULT_MODEL, "plans_enabled": PLANS_ENABLED, "models": out}
 
 
 @app.get("/api/health")
@@ -273,7 +308,7 @@ async def health():
 async def chat(req: ChatRequest, request: Request):
     """
     উত্তর NDJSON আকারে আসে — প্রতি লাইনে একটা JSON:
-      {"model": "CodyZen Flow"}       (প্রথম লাইন: কোন মডেল উত্তর দিচ্ছে)
+      {"model": "CodyZen Flow", "mode": "code"}   (প্রথম লাইন: কোন মডেল, কোন মোড)
       {"delta": "উত্তরের টুকরো"}
       {"done": true}
       {"error": "কী সমস্যা"}
@@ -292,11 +327,12 @@ async def chat(req: ChatRequest, request: Request):
     payload = {
         "model": model.base,
         "stream": True,
-        "messages": [{"role": "system", "content": system_prompt(model)}] + trim_history(req.messages),
+        "options": {"num_ctx": NUM_CTX},
+        "messages": [{"role": "system", "content": system_prompt(model, req.mode)}] + trim_history(req.messages),
     }
 
     async def stream():
-        yield _line({"model": model.name})
+        yield _line({"model": model.name, "mode": req.mode})
         try:
             timeout = httpx.Timeout(connect=10, read=300, write=30, pool=10)
             async with httpx.AsyncClient(timeout=timeout) as client:

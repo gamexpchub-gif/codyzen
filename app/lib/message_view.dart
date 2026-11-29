@@ -1,9 +1,12 @@
-// একটা মেসেজ দেখানো: সাধারণ লেখা আর ``` কোড ব্লক আলাদা করে, কোডে কপি বাটন।
+// একটা মেসেজ দেখানো: সাধারণ লেখা আর ``` কোড ব্লক আলাদা করে।
+// কোড ব্লকে কপি বাটন, ফাইলের নাম, আর HTML হলে "▶ চালাও" বাটন।
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'preview_screen.dart';
+import 'project.dart';
 
 class MessageView extends StatelessWidget {
   const MessageView({super.key, required this.message, this.streaming = false});
@@ -90,7 +93,9 @@ List<_Part> _parts(String content) {
     final piece = pieces[i];
     if (i.isOdd) {
       final nl = piece.indexOf('\n');
-      final lang = nl == -1 ? '' : piece.substring(0, nl).trim();
+      final lang = nl == -1
+          ? ''
+          : piece.substring(0, nl).trim(); // পুরো info string
       final code = nl == -1 ? piece : piece.substring(nl + 1);
       out.add(
         _Part(code.replaceAll(RegExp(r'\n$'), ''), isCode: true, lang: lang),
@@ -111,10 +116,14 @@ class _CodeBlock extends StatelessWidget {
   const _CodeBlock({required this.code, required this.lang});
 
   final String code;
-  final String lang;
+  final String lang; // ``` এর পরের পুরো লাইন, যেমন "python filename=main.py"
 
   @override
   Widget build(BuildContext context) {
+    final file = infoToFile(lang);
+    final language = lang.split(RegExp(r'\s+')).first;
+    final runnable = isRunnableHtml(language, file, code);
+    const muted = Color(0xFF8B95A7);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -128,14 +137,35 @@ class _CodeBlock extends StatelessWidget {
             padding: const EdgeInsets.only(left: 12),
             child: Row(
               children: [
-                Text(
-                  lang.isEmpty ? 'code' : lang,
-                  style: const TextStyle(
-                    color: Color(0xFF8B95A7),
-                    fontSize: 12,
+                Expanded(
+                  child: Text(
+                    file ?? (language.isEmpty ? 'code' : language),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: file != null ? const Color(0xFFC8CFDC) : muted,
+                      fontSize: 12,
+                      fontFamily: file != null ? 'monospace' : null,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                if (runnable)
+                  TextButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            PreviewScreen(html: code, title: file ?? 'HTML'),
+                      ),
+                    ),
+                    icon: const Icon(
+                      Icons.play_arrow,
+                      size: 16,
+                      color: Color(0xFF4ADE80),
+                    ),
+                    label: const Text(
+                      'চালাও',
+                      style: TextStyle(color: Color(0xFF4ADE80), fontSize: 12),
+                    ),
+                  ),
                 TextButton.icon(
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: code));

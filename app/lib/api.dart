@@ -66,10 +66,11 @@ class ModelInfo {
 }
 
 class ModelList {
-  ModelList(this.defaultId, this.models);
+  ModelList(this.defaultId, this.models, {this.plansEnabled = false});
 
   final String defaultId;
   final List<ModelInfo> models;
+  final bool plansEnabled; // false হলে সব ফ্রি, Free/Pro/Max ব্যাজ লুকানো
 }
 
 class HealthStatus {
@@ -116,6 +117,7 @@ class CodyZenApi {
         (j['models'] as List)
             .map((m) => ModelInfo.fromJson(m as Map<String, dynamic>))
             .toList(),
+        plansEnabled: j['plans_enabled'] as bool? ?? false,
       );
     } catch (_) {
       return null;
@@ -126,6 +128,7 @@ class CodyZenApi {
   Stream<String> chat(
     List<ChatMessage> history, {
     String? model,
+    String mode = 'chat', // chat অথবা code
     void Function(String name)? onModel,
   }) async* {
     _client = http.Client();
@@ -138,6 +141,7 @@ class CodyZenApi {
               .map((m) => {'role': m.role, 'content': m.content})
               .toList(),
           'model': ?model,
+          'mode': mode,
         });
 
       final res = await _client!.send(req);

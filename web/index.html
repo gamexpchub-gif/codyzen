@@ -26,6 +26,10 @@
       <header class="topbar">
         <button class="icon-btn menu" id="menuBtn" type="button" aria-label="মেনু">☰</button>
         <h1 id="chatTitle">নতুন চ্যাট</h1>
+        <div class="mode-switch" id="modeSwitch" role="tablist" aria-label="মোড">
+          <button type="button" role="tab" data-mode="chat">💬 Chat</button>
+          <button type="button" role="tab" data-mode="code">&lt;/&gt; Code</button>
+        </div>
         <div class="model-picker">
           <button class="model-btn" id="modelBtn" type="button" aria-haspopup="listbox" aria-expanded="false">
             <span id="modelName">CodyZen</span> <span aria-hidden="true">▾</span>
@@ -37,13 +41,9 @@
       <section class="messages" id="messages" aria-live="polite">
         <div class="welcome" id="welcome">
           <img src="icon.svg" alt="" width="64" height="64">
-          <h2>আমি CodyZen AI</h2>
-          <p>কোড লেখা, error ঠিক করা, বা যেকোনো প্রশ্ন — বাংলা, English যে ভাষায় খুশি জিজ্ঞেস করুন।</p>
-          <div class="suggestions">
-            <button type="button">Python-এ একটা calculator বানাও</button>
-            <button type="button">JavaScript-এ async/await কীভাবে কাজ করে?</button>
-            <button type="button">TypeError: 'NoneType' object is not subscriptable — মানে কী?</button>
-          </div>
+          <h2 id="welcomeTitle">আমি CodyZen AI</h2>
+          <p id="welcomeText"></p>
+          <div class="suggestions" id="suggestions"></div>
         </div>
       </section>
 
@@ -54,6 +54,18 @@
       <p class="hint">CodyZen ভুল করতে পারে। গুরুত্বপূর্ণ কোড নিজে যাচাই করে নিন।</p>
     </main>
   </div>
+
+  <dialog class="preview" id="preview" aria-label="চালিয়ে দেখা">
+    <div class="preview-head">
+      <span id="previewTitle">চালিয়ে দেখা</span>
+      <button type="button" class="icon-btn" id="previewReload" aria-label="আবার চালাও">↻</button>
+      <button type="button" class="icon-btn" id="previewClose" aria-label="বন্ধ করুন">✕</button>
+    </div>
+    <!-- sandbox: কোডটা আলাদা জায়গায় চলে, আপনার চ্যাট বা ডেটা ছুঁতে পারে না -->
+    <iframe id="previewFrame" title="প্রিভিউ" sandbox="allow-scripts allow-modals allow-pointer-lock"></iframe>
+  </dialog>
+
+  <script src="project.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

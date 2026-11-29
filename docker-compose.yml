@@ -27,6 +27,8 @@ services:
       - FLOW_BASE=${FLOW_BASE:-qwen2.5-coder:7b}
       - SUMMIT_BASE=${SUMMIT_BASE:-qwen2.5-coder:32b}
       - RATE_LIMIT_PER_MIN=${RATE_LIMIT_PER_MIN:-20}
+      - PLANS_ENABLED=${PLANS_ENABLED:-0}
+      - NUM_CTX=${NUM_CTX:-8192}
 
   caddy:
     image: caddy:2

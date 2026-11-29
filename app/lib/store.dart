@@ -13,22 +13,29 @@ const defaultServer = String.fromEnvironment(
 );
 
 class Chat {
-  Chat({required this.id, required this.title, List<ChatMessage>? messages})
-    : messages = messages ?? [];
+  Chat({
+    required this.id,
+    required this.title,
+    this.mode = 'chat',
+    List<ChatMessage>? messages,
+  }) : messages = messages ?? [];
 
   final String id;
   String title;
+  final String mode; // chat অথবা code
   final List<ChatMessage> messages;
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'title': title,
+    'mode': mode,
     'messages': messages.map((m) => m.toJson()).toList(),
   };
 
   factory Chat.fromJson(Map<String, dynamic> j) => Chat(
     id: j['id'] as String,
     title: j['title'] as String,
+    mode: j['mode'] == 'code' ? 'code' : 'chat',
     messages: (j['messages'] as List)
         .map((m) => ChatMessage.fromJson(m as Map<String, dynamic>))
         .toList(),
@@ -39,6 +46,7 @@ class Store {
   static const _chatsKey = 'codyzen.chats.v1';
   static const _serverKey = 'codyzen.server';
   static const _modelKey = 'codyzen.model';
+  static const _modeKey = 'codyzen.mode';
 
   late SharedPreferences _prefs;
 
@@ -50,6 +58,9 @@ class Store {
 
   String? get model => _prefs.getString(_modelKey);
   Future<void> setModel(String id) => _prefs.setString(_modelKey, id);
+
+  String get mode => _prefs.getString(_modeKey) == 'code' ? 'code' : 'chat';
+  Future<void> setMode(String m) => _prefs.setString(_modeKey, m);
 
   List<Chat> loadChats() {
     final raw = _prefs.getString(_chatsKey);
