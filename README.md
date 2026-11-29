@@ -12,6 +12,16 @@
 
 ## চালানোর নিয়ম
 
+০. Repo ডাউনলোড করুন:
+
+```bash
+git clone https://github.com/gamexpchub-gif/codyzen.git
+```
+
+```bash
+cd codyzen
+```
+
 ১. PyTorch install করুন:
 
 ```bash
