@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'preview_screen.dart';
 import 'project.dart';
+import 'theme.dart';
 
 class MessageView extends StatelessWidget {
   const MessageView({super.key, required this.message, this.streaming = false});
@@ -28,7 +29,7 @@ class MessageView extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 16, left: 40),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: scheme.primary,
+            gradient: context.cz.accentGrad,
             borderRadius: const BorderRadius.only(
               topLeft: Radius.circular(18),
               topRight: Radius.circular(18),
@@ -38,7 +39,7 @@ class MessageView extends StatelessWidget {
           ),
           child: SelectableText(
             message.content,
-            style: TextStyle(color: scheme.onPrimary, height: 1.5),
+            style: const TextStyle(color: Colors.white, height: 1.5),
           ),
         ),
       );
@@ -127,7 +128,7 @@ class _CodeBlock extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFF0B0F17),
+        color: context.cz.codeBg,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Column(

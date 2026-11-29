@@ -13,18 +13,21 @@ class ChatMessage {
     required this.content,
     this.error = false,
     this.model,
-  });
+    int? ts,
+  }) : ts = ts ?? DateTime.now().millisecondsSinceEpoch;
 
   final String role; // "user" অথবা "assistant"
   String content;
   bool error;
   String? model; // কোন CodyZen মডেল উত্তর দিয়েছে
+  final int ts; // কখন লেখা হয়েছে (milliseconds)
 
   Map<String, dynamic> toJson() => {
     'role': role,
     'content': content,
     'error': error,
     'model': model,
+    'ts': ts,
   };
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
@@ -32,6 +35,7 @@ class ChatMessage {
     content: j['content'] as String,
     error: j['error'] as bool? ?? false,
     model: j['model'] as String?,
+    ts: (j['ts'] as num?)?.toInt() ?? 0,
   );
 }
 

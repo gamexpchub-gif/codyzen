@@ -458,8 +458,8 @@ function onDataChange() {
 
 // ---------------------------------------------------------------------------
 fillIcons();
-$("modeIcChat").innerHTML = glossyIcon("chat", "#c084fc", "#7c3aed", 46);
-$("modeIcCode").innerHTML = glossyIcon("code", "#67e8f9", "#3b82f6", 46);
+$("modeIcChat").innerHTML = `<img src="assets/chat3d.webp" alt="" width="64" height="64">`;
+$("modeIcCode").innerHTML = `<img src="assets/code3d.webp" alt="" width="64" height="64">`;
 setTheme(readPref("theme", "neo"));
 chat.initChat({ onChange: onDataChange, navigate });
 renderUser();
