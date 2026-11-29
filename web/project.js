@@ -1,8 +1,7 @@
 // CodyZen Code — উত্তর থেকে প্রজেক্টের ফাইল বের করা, ZIP বানানো আর ব্রাউজারে চালানো।
 // কোনো বাইরের লাইব্রেরি নেই।
 
-/* exported CodyZenProject */
-const CodyZenProject = (() => {
+export const CodyZenProject = (() => {
   // --- ``` ব্লক থেকে ফাইল বের করা ------------------------------------------
   // মডেল ফাইল লেখে এভাবে:  ```python filename=app/main.py
   // কেউ কেউ লেখে:          ```python main.py

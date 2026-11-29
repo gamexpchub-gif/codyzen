@@ -77,15 +77,15 @@ MODELS: dict[str, CodyZenModel] = {
     m.id: m
     for m in (
         CodyZenModel(
-            "summit", "CodyZen Summit", "সবচেয়ে শক্তিশালী — কঠিন কোড আর গভীর চিন্তার জন্য",
+            "summit", "CodyZen Summit", "Ultra intelligence for complex problems",
             "max", os.getenv("SUMMIT_BASE", "qwen2.5-coder:32b"),
         ),
         CodyZenModel(
-            "flow", "CodyZen Flow", "রোজকার কোডিংয়ের জন্য সেরা — গতি আর মানের ভারসাম্য",
+            "flow", "CodyZen Flow", "Smart and powerful for deep work",
             "pro", os.getenv("FLOW_BASE", "qwen2.5-coder:7b"),
         ),
         CodyZenModel(
-            "spark", "CodyZen Spark", "সবচেয়ে দ্রুত — ছোট প্রশ্ন আর দ্রুত উত্তরের জন্য",
+            "spark", "CodyZen Spark", "Fast and helpful for quick answers",
             "free", os.getenv("SPARK_BASE", "qwen2.5-coder:1.5b"),
         ),
     )
@@ -162,7 +162,7 @@ def is_installed(base: str, installed: set[str]) -> bool:
 
 async def pull_model(model: CodyZenModel):
     """একটা মডেল ডাউনলোড করা, অগ্রগতি _pull_progress-এ রাখা।"""
-    _pull_progress[model.id] = "০%"
+    _pull_progress[model.id] = "0%"
     try:
         timeout = httpx.Timeout(connect=10, read=None, write=30, pool=10)
         async with httpx.AsyncClient(timeout=timeout) as client:
@@ -241,7 +241,7 @@ def check_rate_limit(ip: str):
     while q and now - q[0] > 60:
         q.popleft()
     if len(q) >= RATE_LIMIT_PER_MIN:
-        raise HTTPException(429, "খুব বেশি প্রশ্ন! এক মিনিট পরে আবার চেষ্টা করুন।")
+        raise HTTPException(429, "Too many messages. Please wait a minute and try again.")
     q.append(now)
 
 
@@ -268,14 +268,14 @@ def trim_history(messages: list[Message]) -> list[dict]:
 def model_status(m: CodyZenModel, installed: set[str] | None) -> tuple[str, str]:
     """(status, detail) — status: ready / downloading / off / error"""
     if m.id not in ENABLED:
-        return "off", "শীঘ্রই আসছে"  # CODYZEN_ENABLED-এ নেই
+        return "off", "Coming soon"  # CODYZEN_ENABLED-এ নেই
     if installed is None:
-        return "error", "মডেল সার্ভার (Ollama) চালু নেই"
+        return "error", "The model server is offline"
     if is_installed(m.base, installed):
-        return "ready", "প্রস্তুত"
+        return "ready", "Ready"
     if m.id in _pull_progress:
-        return "downloading", f"ডাউনলোড হচ্ছে {_pull_progress[m.id]}"
-    return "downloading", "ডাউনলোডের অপেক্ষায়"
+        return "downloading", f"Downloading {_pull_progress[m.id]}"
+    return "downloading", "Waiting to download"
 
 
 # ---------------------------------------------------------------------------
@@ -315,11 +315,11 @@ async def chat(req: ChatRequest, request: Request):
     """
     check_rate_limit(client_ip(request))
     if req.messages[-1].role != "user":
-        raise HTTPException(400, "শেষ মেসেজটা user-এর হতে হবে")
+        raise HTTPException(400, "The last message must be from the user")
 
     model = MODELS.get(req.model or DEFAULT_MODEL)
     if model is None:
-        raise HTTPException(400, f"'{req.model}' নামে কোনো CodyZen মডেল নেই")
+        raise HTTPException(400, f"There is no CodyZen model called '{req.model}'")
     status, detail = model_status(model, await installed_models())
     if status != "ready":
         raise HTTPException(503, f"{model.name}: {detail}")
@@ -339,7 +339,7 @@ async def chat(req: ChatRequest, request: Request):
                 async with client.stream("POST", f"{OLLAMA_URL}/api/chat", json=payload) as r:
                     if r.status_code != 200:
                         body = (await r.aread()).decode(errors="ignore")[:300]
-                        yield _line({"error": f"মডেল সার্ভারে সমস্যা ({r.status_code}): {body}"})
+                        yield _line({"error": f"Model server error ({r.status_code}): {body}"})
                         return
                     async for raw in r.aiter_lines():
                         if not raw.strip():
@@ -355,9 +355,9 @@ async def chat(req: ChatRequest, request: Request):
                             break
             yield _line({"done": True})
         except httpx.ConnectError:
-            yield _line({"error": "মডেল সার্ভার (Ollama) চালু নেই।"})
+            yield _line({"error": "The model server is offline."})
         except Exception as e:  # noqa: BLE001 — ব্যবহারকারীকে বোধগম্য বার্তা দেখানো
-            yield _line({"error": f"সমস্যা হয়েছে: {type(e).__name__}"})
+            yield _line({"error": f"Something went wrong: {type(e).__name__}"})
 
     return StreamingResponse(
         stream(),

@@ -1,71 +1,273 @@
 <!doctype html>
-<html lang="bn">
+<html lang="en" data-theme="neo">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>CodyZen AI</title>
-  <meta name="description" content="CodyZen AI — কোডিং আর চ্যাট সহকারী">
-  <meta name="theme-color" content="#0d1117">
+  <meta name="description" content="CodyZen AI — your all-in-one AI platform for chatting, coding and building projects.">
+  <meta name="theme-color" content="#07051a">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+  <script>
+    // থিম আগেই বসানো, যাতে পেজ খোলার সময় রং লাফ না দেয়
+    try {
+      const t = localStorage.getItem("codyzen.theme");
+      if (t === "dark" || t === "light" || t === "neo") document.documentElement.dataset.theme = t;
+    } catch (e) { /* storage বন্ধ */ }
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div class="app">
-    <aside class="sidebar" id="sidebar">
-      <div class="brand">
-        <img src="icon.svg" alt="" width="28" height="28">
-        <span>CodyZen <b>AI</b></span>
+    <!-- ================= Sidebar ================= -->
+    <aside class="nav" id="nav">
+      <a class="brand" href="#/home" data-link>
+        <img src="assets/logo.webp" alt="" width="52" height="52">
+        <span class="brand-name"><b>Cody<i>Zen</i></b><small>AI</small></span>
+      </a>
+
+      <nav class="nav-list" aria-label="Main">
+        <a class="nav-item" href="#/home" data-view="home" data-link><span class="ni" data-icon="home"></span>Home</a>
+        <a class="nav-item" href="#/chat" data-view="chat" data-link><span class="ni" data-icon="chat"></span>Chat</a>
+        <a class="nav-item" href="#/code" data-view="code" data-link><span class="ni" data-icon="code"></span>Code</a>
+        <a class="nav-item" href="#/projects" data-view="projects" data-link><span class="ni" data-icon="folder"></span>Projects</a>
+        <a class="nav-item" href="#/history" data-view="history" data-link><span class="ni" data-icon="clock"></span>History</a>
+        <a class="nav-item" href="#/settings" data-view="settings" data-link><span class="ni" data-icon="settings"></span>Settings</a>
+      </nav>
+
+      <div class="nav-sep"></div>
+
+      <div class="plan-card" id="planCard"></div>
+
+      <a class="user-card" href="#/settings" data-link>
+        <span class="avatar" id="avatar">G</span>
+        <span class="user-meta"><b id="userName">Guest</b><small id="userPlan">Free Plan</small></span>
+        <span class="ni" data-icon="chevronDown"></span>
+      </a>
+
+      <div class="nav-foot">
+        <a href="#/settings/help" data-link><span class="ni" data-icon="help"></span>Help &amp; Support</a>
       </div>
-      <button class="new-chat" id="newChat" type="button">+ নতুন চ্যাট</button>
-      <nav class="chat-list" id="chatList" aria-label="পুরনো চ্যাট"></nav>
-      <div class="status" id="status"><span class="dot"></span><span class="label">সংযোগ হচ্ছে…</span></div>
     </aside>
     <div class="scrim" id="scrim"></div>
 
+    <!-- ================= Main ================= -->
     <main class="main">
       <header class="topbar">
-        <button class="icon-btn menu" id="menuBtn" type="button" aria-label="মেনু">☰</button>
-        <h1 id="chatTitle">নতুন চ্যাট</h1>
-        <div class="mode-switch" id="modeSwitch" role="tablist" aria-label="মোড">
-          <button type="button" role="tab" data-mode="chat">💬 Chat</button>
-          <button type="button" role="tab" data-mode="code">&lt;/&gt; Code</button>
+        <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open menu"><span data-icon="menu"></span></button>
+
+        <div class="search" id="search">
+          <span class="search-ic" data-icon="search"></span>
+          <input id="searchInput" type="search" placeholder="Search anything in CodyZen…" autocomplete="off" aria-label="Search">
+          <kbd>Ctrl + K</kbd>
+          <div class="search-results" id="searchResults" hidden></div>
         </div>
-        <div class="model-picker">
-          <button class="model-btn" id="modelBtn" type="button" aria-haspopup="listbox" aria-expanded="false">
-            <span id="modelName">CodyZen</span> <span aria-hidden="true">▾</span>
-          </button>
-          <div class="model-menu" id="modelMenu" role="listbox" hidden></div>
+
+        <div class="top-actions">
+          <div class="bell-wrap">
+            <button class="icon-btn bell" id="bellBtn" type="button" aria-label="Notifications" aria-expanded="false">
+              <span data-icon="bell"></span><i class="dot" id="bellDot" hidden></i>
+            </button>
+            <div class="popover notif" id="notifPanel" hidden></div>
+          </div>
+          <div class="theme-switch" id="themeSwitch" role="radiogroup" aria-label="Theme">
+            <button type="button" role="radio" data-theme-opt="light" title="Light" aria-label="Light theme"><span data-icon="sun"></span></button>
+            <button type="button" role="radio" data-theme-opt="dark" title="Dark" aria-label="Dark theme"><span data-icon="moon"></span></button>
+            <button type="button" role="radio" data-theme-opt="neo" title="Neo Dark" aria-label="Neo dark theme"><span data-icon="sparkle"></span></button>
+          </div>
         </div>
       </header>
 
-      <section class="messages" id="messages" aria-live="polite">
-        <div class="welcome" id="welcome">
-          <img src="icon.svg" alt="" width="64" height="64">
-          <h2 id="welcomeTitle">আমি CodyZen AI</h2>
-          <p id="welcomeText"></p>
-          <div class="suggestions" id="suggestions"></div>
+      <!-- ================= Home ================= -->
+      <section class="view view-home" id="view-home" hidden>
+        <div class="home-grid">
+          <article class="hero card-glow">
+            <div class="hero-copy">
+              <span class="pill" id="welcomePill">Welcome back 👋</span>
+              <h1>Welcome to<br><span class="brand-text">Cody<em>Zen AI</em></span></h1>
+              <p class="tagline">Smarter. Stronger. Together.</p>
+              <p class="lead">Your all-in-one AI platform for chatting, coding, and building amazing things.</p>
+              <div class="hero-cta">
+                <a class="btn btn-primary btn-lg" href="#/chat" data-link><span data-icon="chat"></span>Start Chat<span data-icon="arrow"></span></a>
+                <a class="btn btn-ghost btn-lg" href="#/code" data-link><span data-icon="code"></span>Start Coding<span data-icon="arrow"></span></a>
+              </div>
+            </div>
+            <div class="hero-art" aria-hidden="true">
+              <span class="powered"><i class="live"></i><span>Powered by<b>CodyZen AI</b></span></span>
+              <div class="glass g1"><i></i><i></i><i></i></div>
+              <div class="glass g2"><i></i><i></i><i></i></div>
+              <img src="assets/hero.webp" alt="" class="hero-img" width="1100" height="513">
+            </div>
+          </article>
+
+          <article class="card usage" id="usageCard"></article>
+
+          <div class="mode-cards">
+            <a class="mode-card" href="#/chat" data-link>
+              <span class="mode-ic chat" id="modeIcChat"></span>
+              <span class="mode-txt"><b>CodyZen Chat</b><small>Chat with advanced AI</small></span>
+              <span class="go" data-icon="arrow"></span>
+            </a>
+            <a class="mode-card" href="#/code" data-link>
+              <span class="mode-ic code" id="modeIcCode"></span>
+              <span class="mode-txt"><b>CodyZen Code</b><small>Build &amp; develop projects</small></span>
+              <span class="go" data-icon="arrow"></span>
+            </a>
+          </div>
+
+          <article class="card models" id="modelsCard">
+            <header class="card-head">
+              <span class="head-ic sparkle" data-icon="sparkle"></span>
+              <div><h2>AI Models</h2><p>Choose the perfect model for your task</p></div>
+              <a class="link" href="#/settings/models" data-link>View All Models <span data-icon="arrow"></span></a>
+            </header>
+            <div class="model-cards" id="modelCards"></div>
+          </article>
+
+          <article class="card activity">
+            <header class="card-head">
+              <span class="head-ic" data-icon="clock"></span>
+              <div><h2>Recent Activity</h2></div>
+              <a class="link" href="#/history" data-link>See All <span data-icon="arrow"></span></a>
+            </header>
+            <div class="activity-list" id="activityList"></div>
+          </article>
+
+          <article class="banner" id="banner"></article>
         </div>
       </section>
 
-      <form class="composer" id="composer">
-        <textarea id="input" rows="1" placeholder="CodyZen-কে জিজ্ঞেস করুন…" aria-label="মেসেজ"></textarea>
-        <button class="send" id="sendBtn" type="submit" aria-label="পাঠান">➤</button>
-      </form>
-      <p class="hint">CodyZen ভুল করতে পারে। গুরুত্বপূর্ণ কোড নিজে যাচাই করে নিন।</p>
+      <!-- ================= Chat / Code ================= -->
+      <section class="view view-chat" id="view-chat" hidden>
+        <aside class="convos" id="convos">
+          <div class="convos-head">
+            <h2 id="convosTitle">Chats</h2>
+            <button class="btn btn-primary btn-sm" id="newChatBtn" type="button"><span data-icon="plus"></span>New</button>
+          </div>
+          <div class="convos-list" id="convosList"></div>
+        </aside>
+
+        <div class="chat-main">
+          <div class="chat-head">
+            <button class="icon-btn convos-toggle" id="convosToggle" type="button" aria-label="Show conversations"><span data-icon="panel"></span></button>
+            <div class="chat-title">
+              <span class="mode-chip" id="modeChip"></span>
+              <h2 id="chatTitle">New chat</h2>
+            </div>
+            <div class="model-picker">
+              <button class="model-btn" id="modelBtn" type="button" aria-haspopup="listbox" aria-expanded="false">
+                <span data-icon="sparkle"></span><span id="modelName">CodyZen</span><span data-icon="chevronDown"></span>
+              </button>
+              <div class="popover model-menu" id="modelMenu" role="listbox" hidden></div>
+            </div>
+          </div>
+
+          <div class="messages" id="messages" aria-live="polite">
+            <div class="welcome" id="welcome">
+              <span class="welcome-ic" id="welcomeIcon"></span>
+              <h2 id="welcomeTitle"></h2>
+              <p id="welcomeText"></p>
+              <div class="suggestions" id="suggestions"></div>
+            </div>
+          </div>
+
+          <form class="composer" id="composer">
+            <textarea id="input" rows="1" placeholder="Message CodyZen…" aria-label="Message"></textarea>
+            <button class="send" id="sendBtn" type="submit" aria-label="Send"></button>
+          </form>
+          <p class="hint">CodyZen can make mistakes. Check important code before you use it.</p>
+        </div>
+      </section>
+
+      <!-- ================= Projects ================= -->
+      <section class="view view-page" id="view-projects" hidden>
+        <div class="page-head">
+          <div><h1>Projects</h1><p>Everything you built in CodyZen Code.</p></div>
+          <a class="btn btn-primary" href="#/code" data-link><span data-icon="plus"></span>New project</a>
+        </div>
+        <div class="project-grid" id="projectGrid"></div>
+      </section>
+
+      <!-- ================= History ================= -->
+      <section class="view view-page" id="view-history" hidden>
+        <div class="page-head">
+          <div><h1>History</h1><p>All your conversations, in one place.</p></div>
+        </div>
+        <div class="toolbar">
+          <div class="tabs" id="historyTabs" role="tablist">
+            <button type="button" role="tab" data-filter="all" aria-selected="true">All</button>
+            <button type="button" role="tab" data-filter="chat">Chat</button>
+            <button type="button" role="tab" data-filter="code">Code</button>
+          </div>
+          <input class="field" id="historySearch" type="search" placeholder="Filter…" aria-label="Filter history">
+        </div>
+        <div class="history-list card" id="historyList"></div>
+      </section>
+
+      <!-- ================= Settings ================= -->
+      <section class="view view-page" id="view-settings" hidden>
+        <div class="page-head"><div><h1>Settings</h1><p>Make CodyZen yours.</p></div></div>
+        <div class="settings">
+          <article class="card set-block">
+            <h2>Profile</h2>
+            <label class="set-row"><span>Display name<small>Shown on your home page.</small></span>
+              <input class="field" id="nameInput" maxlength="30" placeholder="Your name"></label>
+          </article>
+
+          <article class="card set-block">
+            <h2>Appearance</h2>
+            <div class="theme-cards" id="themeCards">
+              <button type="button" data-theme-opt="neo"><span class="tp neo"><i></i><i></i></span><b>Neo Dark</b><small>Glowing, vibrant</small></button>
+              <button type="button" data-theme-opt="dark"><span class="tp dark"><i></i><i></i></span><b>Dark</b><small>Calm and focused</small></button>
+              <button type="button" data-theme-opt="light"><span class="tp light"><i></i><i></i></span><b>Light</b><small>Clean and bright</small></button>
+            </div>
+          </article>
+
+          <article class="card set-block" id="set-models">
+            <h2>Default model</h2>
+            <div class="model-list" id="modelList"></div>
+          </article>
+
+          <article class="card set-block">
+            <h2>Server</h2>
+            <div class="set-row"><span>Status<small id="serverDetail">Checking…</small></span><span class="status-pill" id="serverStatus">…</span></div>
+          </article>
+
+          <article class="card set-block">
+            <h2>Your data</h2>
+            <div class="set-row"><span>Chats on this device<small>Chats are saved in this browser only.</small></span>
+              <button class="btn btn-danger" id="clearBtn" type="button"><span data-icon="trash"></span>Delete all chats</button></div>
+          </article>
+
+          <article class="card set-block" id="set-help">
+            <h2>Help &amp; About</h2>
+            <ul class="help">
+              <li><b>Chat</b> — learn, ask anything, or build a small game and press <b>Run</b> to play it.</li>
+              <li><b>Code</b> — describe a project; CodyZen writes every file. Use <b>Run project</b> or <b>Download ZIP</b>.</li>
+              <li>Press <kbd>Ctrl</kbd> + <kbd>K</kbd> to search your chats from anywhere.</li>
+              <li>CodyZen runs on your own server with open-source models. No outside AI API is used.</li>
+            </ul>
+            <p class="ver">CodyZen AI · web v0.3</p>
+          </article>
+        </div>
+      </section>
     </main>
   </div>
 
-  <dialog class="preview" id="preview" aria-label="চালিয়ে দেখা">
+  <dialog class="preview" id="preview" aria-label="Preview">
     <div class="preview-head">
-      <span id="previewTitle">চালিয়ে দেখা</span>
-      <button type="button" class="icon-btn" id="previewReload" aria-label="আবার চালাও">↻</button>
-      <button type="button" class="icon-btn" id="previewClose" aria-label="বন্ধ করুন">✕</button>
+      <span class="pv-dot"></span><span class="pv-dot"></span><span class="pv-dot"></span>
+      <span id="previewTitle">Preview</span>
+      <button type="button" class="icon-btn" id="previewReload" aria-label="Run again"><span data-icon="refresh"></span></button>
+      <button type="button" class="icon-btn" id="previewClose" aria-label="Close"><span data-icon="x"></span></button>
     </div>
     <!-- sandbox: কোডটা আলাদা জায়গায় চলে, আপনার চ্যাট বা ডেটা ছুঁতে পারে না -->
-    <iframe id="previewFrame" title="প্রিভিউ" sandbox="allow-scripts allow-modals allow-pointer-lock"></iframe>
+    <iframe id="previewFrame" title="Preview" sandbox="allow-scripts allow-modals allow-pointer-lock"></iframe>
   </dialog>
 
-  <script src="project.js"></script>
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
