@@ -1,18 +1,48 @@
 # CodyZen AI
 
-নিজের হাতে, শূন্য থেকে বানানো coding + chat AI। কোনো বাইরের API নেই।
+নিজের সার্ভারে চলা coding আর chat AI। এতে website আর Android অ্যাপ (APK) দুটোই আছে, আর কোনো বাইরের AI API ব্যবহার হয় না।
 
-## এখন কী আছে (ধাপ ১: Mini GPT)
+## প্রজেক্টের গঠন
 
-| ফাইল | কাজ |
+| ফোল্ডার | কী আছে |
 |---|---|
-| `codyzen_mini_gpt.py` | শূন্য থেকে লেখা GPT মডেল: tokenizer, attention, transformer, training, generation। সব লাইনে বাংলায় ব্যাখ্যা |
-| `prepare_data.py` | আপনার PC-র Python Standard Library থেকে আসল কোড `data/stdlib/`-এ কপি করে |
-| `data/sample_bangla.txt` | ছোট বাংলা প্রশ্ন-উত্তর নমুনা |
+| `server/` | CodyZen API (FastAPI)। প্রশ্ন নিয়ে নিজের মডেলের কাছে পাঠায়, উত্তর একটু একটু করে (streaming) ফেরত দেয়, আর website দেখায় |
+| `web/` | Website: চ্যাট, কোড ব্লকে কপি বাটন, পুরনো চ্যাট সেভ থাকে, মোবাইলেও চলে |
+| `app/` | Android অ্যাপ (Flutter) |
+| `deploy/` | HTTPS-এর জন্য Caddy সেটিং |
+| `training/` | শূন্য থেকে লেখা Mini GPT, নিজের মডেল ট্রেন করা শেখার জন্য |
+| `docker-compose.yml` | VPS-এ এক কমান্ডে সব চালু করার ফাইল |
 
-## চালানোর নিয়ম
+## কীভাবে কাজ করে
 
-০. Repo ডাউনলোড করুন:
+```
+Website / Android অ্যাপ  →  Caddy (HTTPS)  →  CodyZen server  →  Ollama (মডেল)
+```
+
+এখন মডেল হিসেবে চলছে **Qwen2.5-Coder**। এটা open-source (Apache-2.0 লাইসেন্স), আর পুরোপুরি আপনার নিজের সার্ভারে চলে। পরে নিজের fine-tune করা CodyZen মডেল তৈরি হলে শুধু `CODYZEN_MODEL` বদলে দিলেই হবে।
+
+---
+
+## ১. VPS-এ চালু করা
+
+### কেমন VPS লাগবে
+
+| মডেল | RAM | উত্তরের মান |
+|---|---|---|
+| `qwen2.5-coder:1.5b` | কমপক্ষে ৪ GB | শুরুর জন্য ঠিক আছে, CPU-তে চলে |
+| `qwen2.5-coder:7b` | ১৬ GB, অথবা GPU | অনেক ভালো |
+
+যেকোনো Ubuntu VPS চলবে, যেমন Hetzner, DigitalOcean, Contabo বা Vultr।
+
+### ধাপগুলো
+
+১. VPS-এ Docker install করুন:
+
+```bash
+curl -fsSL https://get.docker.com | sh
+```
+
+২. কোড নামান:
 
 ```bash
 git clone https://github.com/gamexpchub-gif/codyzen.git
@@ -22,56 +52,100 @@ git clone https://github.com/gamexpchub-gif/codyzen.git
 cd codyzen
 ```
 
-১. PyTorch install করুন:
+৩. সেটিং ফাইল বানান, তারপর `.env` খুলে নিজের ডোমেইন বসান:
 
 ```bash
-pip install -r requirements.txt
+cp .env.example .env
 ```
-
-২. ট্রেনিং ডেটা জোগাড় করুন:
 
 ```bash
-python prepare_data.py
+nano .env
 ```
 
-৩. ট্রেন করুন:
+৪. চালু করুন:
 
 ```bash
-python codyzen_mini_gpt.py train
+docker compose up -d --build
 ```
 
-দুর্বল PC হলে `--small` যোগ করুন, আর কম সময়ে দেখতে চাইলে `--iters 500`।
-
-৪. CodyZen-কে দিয়ে লেখান:
+প্রথমবার মডেল ডাউনলোড হতে কয়েক মিনিট লাগবে। অগ্রগতি দেখতে:
 
 ```bash
-python codyzen_mini_gpt.py generate --prompt "def "
+docker compose logs -f model-pull
 ```
 
-## কী আশা করবেন
+৫. ব্রাউজারে আপনার ডোমেইন (অথবা `http://VPS-এর-IP`) খুলুন। বাঁদিকের নিচে সবুজ বিন্দু দেখালে CodyZen প্রস্তুত।
 
-এটা শেখার মডেল (প্রায় ৮ লাখ parameter)। Claude-এর মতো বড় মডেলে শত শত বিলিয়ন parameter থাকে।
+**ডোমেইন থাকলে:** DNS-এ একটা `A` record দিয়ে ডোমেইনটা VPS-এর IP-তে পয়েন্ট করুন। Caddy নিজেই ফ্রি HTTPS সার্টিফিকেট নিয়ে নেবে।
 
-CPU-তে ১৫০০ ধাপ (প্রায় ৬ মিনিট) ট্রেন করার পর ফলাফল:
+---
 
-- **loss:** ৪.৯ থেকে নেমে ১.৭৫। যত কম, তত ভালো
-- **যা শিখেছে:** Python-এর গঠন, যেমন `self.`, `if ... :`, `else:`, `return`, `class` আর indentation
-- **যা শেখেনি:** কোডের অর্থ এখনো বোঝে না। সেটা বড় মডেল আর বেশি ডেটা লাগে
+## ২. Android অ্যাপ (APK)
 
-নিজে পরীক্ষা করে দেখুন:
+### সহজ উপায়: GitHub নিজেই APK বানাবে
 
-- `CodyZenConfig`-এ `n_layer`, `n_embd` বাড়ালে কী হয়
-- `data/` ফোল্ডারে নিজের কোড বা বাংলা লেখা রাখলে কী শেখে
-- `--temperature 0.3` বনাম `1.2` দিলে লেখা কীভাবে বদলায়
+১. GitHub-এ repo খুলে **Settings → Secrets and variables → Actions → Variables** এ যান। একটা variable যোগ করুন: নাম `CODYZEN_SERVER`, মান `https://আপনার-ডোমেইন`।
+
+২. **Actions** ট্যাবে গিয়ে **Build APK** বেছে নিন, তারপর **Run workflow** চাপুন।
+
+৩. কাজ শেষ হলে সেই run খুলুন। **Artifacts** অংশে **codyzen-apk** ডাউনলোড করুন, unzip করুন, তারপর ফোনে install করুন।
+
+অ্যাপের ভেতরের মেনুতে **সার্ভারের ঠিকানা** অপশন আছে, সেখান থেকে পরেও ঠিকানা বদলানো যায়।
+
+### নিজের PC-তে বানাতে চাইলে
+
+Flutter আর Android Studio install থাকতে হবে।
+
+```bash
+cd app
+```
+
+```bash
+flutter build apk --release --dart-define=CODYZEN_SERVER=https://আপনার-ডোমেইন
+```
+
+APK তৈরি হবে এখানে: `app/build/app/outputs/flutter-apk/app-release.apk`
+
+**Play Store-এ দেওয়ার আগে:** এখন APK debug key দিয়ে sign করা হয়, যা নিজে install করার জন্য ঠিক আছে। Play Store-এর জন্য নিজের release key বানাতে হবে।
+
+---
+
+## ৩. নিজের PC-তে টেস্ট করা (ঐচ্ছিক)
+
+১. [Ollama](https://ollama.com) install করে মডেল নামান:
+
+```bash
+ollama pull qwen2.5-coder:1.5b
+```
+
+২. সার্ভারের প্যাকেজ install করুন:
+
+```bash
+pip install -r server/requirements.txt
+```
+
+৩. সার্ভার চালু করুন:
+
+```bash
+uvicorn server.main:app --port 8000
+```
+
+ব্রাউজারে `http://localhost:8000` খুলুন। Android emulator থেকে অ্যাপ এই সার্ভারে নিজে থেকেই (`10.0.2.2:8000`) যুক্ত হবে।
+
+---
+
+## ৪. নিজের মডেল ট্রেন করা শেখা
+
+`training/` ফোল্ডারে শূন্য থেকে লেখা Mini GPT আছে, ব্যাখ্যা বাংলায়। বিস্তারিত দেখুন `training/README.md`-এ।
 
 ## রোডম্যাপ
 
-- [x] **ধাপ ১:** শূন্য থেকে Mini GPT (এই ফোল্ডার)
-- [ ] **ধাপ ২:** BPE tokenizer, যাতে শব্দের টুকরো দিয়ে কাজ হয়, অক্ষর দিয়ে না
-- [ ] **ধাপ ৩:** Open-source base model (Qwen2.5-Coder / DeepSeek-Coder) নিজের PC-তে চালানো
-- [ ] **ধাপ ৪:** কোড আর বহুভাষার ডেটা জোগাড় ও পরিষ্কার করা
-- [ ] **ধাপ ৫:** LoRA দিয়ে fine-tune করে CodyZen-এর পরিচয় তৈরি
-- [ ] **ধাপ ৬:** CodyZen Think, মানে reasoning আর RL (কোড চালিয়ে reward)
-- [ ] **ধাপ ৭:** CodyZen Memory, মানে RAG আর vector database
-- [ ] **ধাপ ৮:** CodyZen Fix, মানে কোড চালানো আর error ঠিক করার agent
-- [ ] **ধাপ ৯:** CodyZen Chat, মানে ওয়েব ইন্টারফেস
+- [x] শূন্য থেকে Mini GPT (`training/`)
+- [x] CodyZen সার্ভার, website আর Android অ্যাপ
+- [ ] BPE tokenizer
+- [ ] কোড আর বহুভাষার ডেটা জোগাড়
+- [ ] LoRA দিয়ে fine-tune করে নিজের CodyZen মডেল
+- [ ] CodyZen Think: reasoning আর RL
+- [ ] CodyZen Memory: RAG আর vector database
+- [ ] CodyZen Fix: কোড চালিয়ে error ঠিক করার agent
+- [ ] ব্যবহারকারী লগইন

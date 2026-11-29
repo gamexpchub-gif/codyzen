@@ -1,0 +1,52 @@
+# CodyZen AI — VPS-এ এক কমান্ডে চালু:  docker compose up -d
+#
+# ৪টা অংশ:
+#   ollama     — মডেল চালায় (আপনার নিজের সার্ভারে, কোনো বাইরের API নেই)
+#   model-pull — প্রথমবার মডেল ডাউনলোড করে, তারপর বন্ধ হয়ে যায়
+#   server     — CodyZen API + website
+#   caddy      — HTTPS (ফ্রি SSL সার্টিফিকেট নিজে নিজে নেয়)
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    environment:
+      - OLLAMA_KEEP_ALIVE=24h   # মডেল মেমোরিতে রেখে দেওয়া, যাতে প্রতিবার লোড না হয়
+
+  model-pull:
+    image: ollama/ollama:latest
+    depends_on: [ollama]
+    environment:
+      - OLLAMA_HOST=ollama:11434
+    entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull ${CODYZEN_MODEL:-qwen2.5-coder:1.5b}"]
+    restart: "no"
+
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    depends_on: [ollama]
+    environment:
+      - OLLAMA_URL=http://ollama:11434
+      - CODYZEN_MODEL=${CODYZEN_MODEL:-qwen2.5-coder:1.5b}
+      - RATE_LIMIT_PER_MIN=${RATE_LIMIT_PER_MIN:-20}
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [server]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - CODYZEN_DOMAIN=${CODYZEN_DOMAIN:-:80}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+
+volumes:
+  ollama:
+  caddy_data:

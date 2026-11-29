@@ -1,0 +1,389 @@
+// CodyZen AI — Android অ্যাপ
+
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'api.dart';
+import 'message_view.dart';
+import 'store.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final store = Store();
+  await store.init();
+  runApp(CodyZenApp(store: store));
+}
+
+const _brand = Color(0xFF7C5CFF);
+
+class CodyZenApp extends StatelessWidget {
+  const CodyZenApp({super.key, required this.store});
+
+  final Store store;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'CodyZen AI',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: _brand)),
+      darkTheme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: _brand, brightness: Brightness.dark),
+        scaffoldBackgroundColor: const Color(0xFF0D1117),
+      ),
+      home: ChatScreen(store: store),
+    );
+  }
+}
+
+class ChatScreen extends StatefulWidget {
+  const ChatScreen({super.key, required this.store});
+
+  final Store store;
+
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> {
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
+
+  late List<Chat> _chats;
+  Chat? _current;
+  late CodyZenApi _api;
+  HealthStatus? _health;
+  bool _busy = false;
+  Timer? _healthTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _chats = widget.store.loadChats();
+    _current = _chats.isEmpty ? null : _chats.first;
+    _api = CodyZenApi(widget.store.server);
+    _input.addListener(() => setState(() {}));
+    _checkHealth();
+    _healthTimer = Timer.periodic(const Duration(seconds: 30), (_) => _checkHealth());
+  }
+
+  @override
+  void dispose() {
+    _healthTimer?.cancel();
+    _api.stop();
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _checkHealth() async {
+    final h = await _api.health();
+    if (mounted) setState(() => _health = h);
+  }
+
+  void _scrollDown() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
+  }
+
+  Future<void> _send([String? preset]) async {
+    final text = (preset ?? _input.text).trim();
+    if (text.isEmpty || _busy) return;
+    _input.clear();
+
+    var chat = _current;
+    if (chat == null) {
+      chat = Chat(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        title: text.length > 40 ? text.substring(0, 40) : text,
+      );
+      _chats.insert(0, chat);
+    }
+    chat.messages.add(ChatMessage(role: 'user', content: text));
+    final history = List<ChatMessage>.of(chat.messages);
+    final reply = ChatMessage(role: 'assistant', content: '');
+    chat.messages.add(reply);
+
+    setState(() {
+      _current = chat;
+      _busy = true;
+    });
+    _scrollDown();
+
+    try {
+      await for (final delta in _api.chat(history)) {
+        if (!mounted) return;
+        setState(() => reply.content += delta);
+        _scrollDown();
+      }
+    } on CodyZenException catch (e) {
+      if (reply.content.isEmpty) {
+        reply.content = '⚠️ ${e.message}';
+        reply.error = true;
+      } else {
+        reply.content += '\n\n⚠️ ${e.message}';
+      }
+    } finally {
+      if (reply.content.isEmpty) {
+        reply.content = '(থামানো হয়েছে)';
+        reply.error = true;
+      }
+      await widget.store.saveChats(_chats);
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _stop() => _api.stop();
+
+  Future<void> _deleteChat(Chat c) async {
+    setState(() {
+      _chats.remove(c);
+      if (_current == c) _current = _chats.isEmpty ? null : _chats.first;
+    });
+    await widget.store.saveChats(_chats);
+  }
+
+  Future<void> _openSettings() async {
+    final ctrl = TextEditingController(text: widget.store.server);
+    final url = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('সার্ভারের ঠিকানা'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          decoration: const InputDecoration(hintText: 'https://your-domain.com'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('সেভ')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (url == null || url.trim().isEmpty) return;
+    await widget.store.setServer(url);
+    _api.stop();
+    setState(() {
+      _api = CodyZenApi(widget.store.server);
+      _health = null;
+    });
+    _checkHealth();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final messages = _current?.messages ?? [];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_current?.title ?? 'CodyZen AI', overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(
+            tooltip: 'নতুন চ্যাট',
+            icon: const Icon(Icons.add_comment_outlined),
+            onPressed: _busy ? null : () => setState(() => _current = null),
+          ),
+        ],
+      ),
+      drawer: _buildDrawer(scheme),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: messages.isEmpty
+                  ? _Welcome(onPick: _send)
+                  : ListView.builder(
+                      controller: _scroll,
+                      padding: const EdgeInsets.all(16),
+                      itemCount: messages.length,
+                      itemBuilder: (_, i) => MessageView(
+                        message: messages[i],
+                        streaming: _busy && i == messages.length - 1,
+                      ),
+                    ),
+            ),
+            _buildComposer(scheme),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildComposer(ColorScheme scheme) {
+    final canSend = _input.text.trim().isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      child: Container(
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        padding: const EdgeInsets.only(left: 16, right: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _input,
+                minLines: 1,
+                maxLines: 6,
+                textInputAction: TextInputAction.newline,
+                decoration: const InputDecoration(
+                  hintText: 'CodyZen-কে জিজ্ঞেস করুন…',
+                  border: InputBorder.none,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: _busy
+                  ? IconButton.filled(
+                      tooltip: 'থামান',
+                      style: IconButton.styleFrom(backgroundColor: scheme.error),
+                      icon: const Icon(Icons.stop),
+                      onPressed: _stop,
+                    )
+                  : IconButton.filled(
+                      tooltip: 'পাঠান',
+                      icon: const Icon(Icons.arrow_upward),
+                      onPressed: canSend ? _send : null,
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDrawer(ColorScheme scheme) {
+    final h = _health;
+    final statusColor = switch (h?.status) {
+      'ok' => Colors.green,
+      'loading' => Colors.orange,
+      'error' => scheme.error,
+      _ => Colors.grey,
+    };
+    final statusText = h == null ? 'সংযোগ হচ্ছে…' : (h.status == 'ok' ? 'অনলাইন · ${h.model}' : h.detail);
+
+    return Drawer(
+      child: SafeArea(
+        child: Column(
+          children: [
+            ListTile(
+              leading: Image.asset('assets/icon.png', width: 32, height: 32),
+              title: const Text('CodyZen AI', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          setState(() => _current = null);
+                          Navigator.pop(context);
+                        },
+                  icon: const Icon(Icons.add),
+                  label: const Text('নতুন চ্যাট'),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: ListView(
+                children: [
+                  for (final c in _chats)
+                    ListTile(
+                      dense: true,
+                      selected: c == _current,
+                      title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      onTap: _busy
+                          ? null
+                          : () {
+                              setState(() => _current = c);
+                              Navigator.pop(context);
+                              _scrollDown();
+                            },
+                      trailing: IconButton(
+                        tooltip: 'মুছুন',
+                        icon: const Icon(Icons.delete_outline, size: 20),
+                        onPressed: _busy ? null : () => _deleteChat(c),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: Icon(Icons.circle, size: 12, color: statusColor),
+              title: Text(statusText, style: const TextStyle(fontSize: 13)),
+              onTap: _checkHealth,
+            ),
+            ListTile(
+              leading: const Icon(Icons.settings_outlined),
+              title: const Text('সার্ভারের ঠিকানা'),
+              subtitle: Text(widget.store.server, maxLines: 1, overflow: TextOverflow.ellipsis),
+              onTap: _openSettings,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Welcome extends StatelessWidget {
+  const _Welcome({required this.onPick});
+
+  final void Function(String) onPick;
+
+  static const _ideas = [
+    'Python-এ একটা calculator বানাও',
+    'JavaScript-এ async/await কীভাবে কাজ করে?',
+    "TypeError: 'NoneType' object is not subscriptable — মানে কী?",
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const SizedBox(height: 32),
+        Center(child: Image.asset('assets/icon.png', width: 72, height: 72)),
+        const SizedBox(height: 16),
+        const Text(
+          'আমি CodyZen AI',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'কোড লেখা, error ঠিক করা, বা যেকোনো প্রশ্ন — বাংলা, English যে ভাষায় খুশি জিজ্ঞেস করুন।',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 24),
+        for (final idea in _ideas)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.all(14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: () => onPick(idea),
+              child: Text(idea),
+            ),
+          ),
+      ],
+    );
+  }
+}

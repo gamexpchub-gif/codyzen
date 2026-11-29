@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>CodyZen AI</title>
+  <meta name="description" content="CodyZen AI — কোডিং আর চ্যাট সহকারী">
+  <meta name="theme-color" content="#0d1117">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <img src="icon.svg" alt="" width="28" height="28">
+        <span>CodyZen <b>AI</b></span>
+      </div>
+      <button class="new-chat" id="newChat" type="button">+ নতুন চ্যাট</button>
+      <nav class="chat-list" id="chatList" aria-label="পুরনো চ্যাট"></nav>
+      <div class="status" id="status"><span class="dot"></span><span class="label">সংযোগ হচ্ছে…</span></div>
+    </aside>
+    <div class="scrim" id="scrim"></div>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn menu" id="menuBtn" type="button" aria-label="মেনু">☰</button>
+        <h1 id="chatTitle">নতুন চ্যাট</h1>
+      </header>
+
+      <section class="messages" id="messages" aria-live="polite">
+        <div class="welcome" id="welcome">
+          <img src="icon.svg" alt="" width="64" height="64">
+          <h2>আমি CodyZen AI</h2>
+          <p>কোড লেখা, error ঠিক করা, বা যেকোনো প্রশ্ন — বাংলা, English যে ভাষায় খুশি জিজ্ঞেস করুন।</p>
+          <div class="suggestions">
+            <button type="button">Python-এ একটা calculator বানাও</button>
+            <button type="button">JavaScript-এ async/await কীভাবে কাজ করে?</button>
+            <button type="button">TypeError: 'NoneType' object is not subscriptable — মানে কী?</button>
+          </div>
+        </div>
+      </section>
+
+      <form class="composer" id="composer">
+        <textarea id="input" rows="1" placeholder="CodyZen-কে জিজ্ঞেস করুন…" aria-label="মেসেজ"></textarea>
+        <button class="send" id="sendBtn" type="submit" aria-label="পাঠান">➤</button>
+      </form>
+      <p class="hint">CodyZen ভুল করতে পারে। গুরুত্বপূর্ণ কোড নিজে যাচাই করে নিন।</p>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
