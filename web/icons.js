@@ -36,6 +36,9 @@ const P = {
   pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
   editor: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M12.5 10l-1.5 2 1.5 2M16 10l1.5 2-1.5 2"/>',
+  terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  wand: '<path d="m15 4 5 5M4 20l11-11M14 3l1 1M20 9l1 1M18 2v2M22 6h-2"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/>',
 };
 

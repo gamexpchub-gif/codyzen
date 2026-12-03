@@ -901,6 +901,34 @@ body[data-view="chat"] .main { overflow: hidden; }
 
 .code-head .open-file { color: var(--accent-text); }
 
+/* --- টার্মিনাল --- */
+#wsTermBtn.on { color: var(--accent-text); background: var(--hover); }
+.btn.stop, .btn-primary.stop { background: var(--err); box-shadow: none; }
+.ws-term { flex: 0 0 38%; min-height: 170px; display: flex; flex-direction: column; border-top: 1px solid var(--border); background: var(--code-bg); }
+:root[data-theme="light"] .ws-term { background: #0f1222; color: #e6e4f5; }
+.ws-term { container-type: inline-size; }
+.term-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; border-bottom: 1px solid rgb(255 255 255 / 0.07); flex-wrap: wrap; }
+/* টার্মিনাল সরু হলে লেখা লুকিয়ে শুধু আইকন, যাতে এক লাইনে থাকে */
+@container (max-width: 560px) { .term-title .lbl { display: none; } }
+@container (max-width: 470px) { .term-input .lbl, .term-fix span:last-child { display: none; } }
+.term-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #a8a3cc; margin-right: 4px; }
+.term-target { height: 32px; max-width: 260px; min-width: 0; flex: 1 1 120px; border-radius: 9px; border: 1px solid rgb(255 255 255 / 0.12); background: rgb(255 255 255 / 0.05); color: #e6e4f5; font: inherit; font-size: 13px; font-family: "JetBrains Mono", ui-monospace, monospace; padding: 0 8px; }
+.term-target option { background: #150f3a; color: #e6e4f5; }
+.ws-term .icon-btn { width: 32px; height: 32px; color: #a8a3cc; }
+.ws-term .icon-btn:hover { color: #fff; background: rgb(255 255 255 / 0.08); }
+.term-input { background: rgb(255 255 255 / 0.04); border-color: rgb(255 255 255 / 0.12); color: #c8c4e8; }
+.term-input.on { color: #fff; border-color: var(--accent); background: rgb(139 92 246 / 0.25); }
+.term-fix { color: #fde68a; border-color: rgb(251 191 36 / 0.45); background: rgb(251 191 36 / 0.08); }
+.term-spacer { flex: 0 1 auto; margin-left: auto; }
+.term-stdin { margin: 8px 10px 0; padding: 8px 10px; border-radius: 10px; border: 1px solid rgb(255 255 255 / 0.12); background: rgb(255 255 255 / 0.04); color: #e6e4f5; font: 13px/1.5 "JetBrains Mono", ui-monospace, monospace; resize: vertical; }
+.term-out { flex: 1; min-height: 0; margin: 0; padding: 10px 14px; overflow: auto; color: #e6e4f5; font: 13px/1.55 "JetBrains Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.term-out .cmd { color: #b9a2ff; font-weight: 600; }
+.term-out .err { color: #fca5a5; }
+.term-out .ok { color: #4ade80; }
+.term-out .meta { color: #fbbf24; }
+.term-note { padding: 4px 14px 6px; font-size: 11.5px; color: #8d88b8; }
+
+
 /* --- নাম জিজ্ঞেস করার ডায়ালগ আর বার্তা --- */
 .ask { width: min(420px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--border-strong); border-radius: 18px; background: var(--popover); color: var(--text); box-shadow: var(--glow); }
 .ask::backdrop { background: rgb(5 3 20 / 0.55); }
@@ -1126,8 +1154,9 @@ body[data-view="chat"] .main { overflow: hidden; }
   .ws-actions .btn .lbl, .ws-toggle .lbl { display: none; }
   .ws-actions .btn-sm { width: 36px; padding: 0; }
   .ws-title b { font-size: 14px; }
-  .ws-head { padding: 8px; gap: 4px; }
+  .ws-head { padding: 8px; gap: 4px; flex-wrap: wrap; }
   .ws-actions { gap: 2px; }
+  .ws-head .ws-actions { width: 100%; justify-content: space-between; margin-left: 0; }
   .ws-tree {
     position: absolute;
     z-index: 5;
@@ -1142,6 +1171,10 @@ body[data-view="chat"] .main { overflow: hidden; }
   }
   .ws-tree.open { transform: none; }
   .tr { height: 38px; }
+  .ws-term { flex-basis: 50%; }
+  .term-fix span:last-child { display: none; }
+  .term-target { max-width: 150px; }
+  .term-input .lbl { display: none; }
   .tr .ta { opacity: 1; }
   .workspace { border-radius: 16px; }
 }

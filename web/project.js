@@ -250,8 +250,60 @@ export const CodyZenProject = (() => {
     }[e] ?? "#9ca3af";
   }
 
+  // --- sandbox-এ কী চালানো যায় -------------------------------------------
+  /**
+   * প্রজেক্ট দেখে চালানোর উপায়গুলো: [{ id, label, language, command }]
+   * (sandbox-এ Python 3.12 আর Node.js 22 আছে)
+   */
+  function detectTargets(fileMap) {
+    const paths = [...fileMap.keys()];
+    const out = [];
+    const add = (language, command, label) => {
+      if (!out.some((t) => t.command === command)) out.push({ id: `${language}:${command}`, language, command, label: label ?? command });
+    };
+    const q = (p) => (/^[\w./-]+$/.test(p) ? p : `'${p.replace(/'/g, "'\\''")}'`);
+    const depth = (p) => p.split("/").length;
+    const byPriority = (names) => (a, b) => {
+      const ia = names.indexOf(a.split("/").pop()), ib = names.indexOf(b.split("/").pop());
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || depth(a) - depth(b) || a.localeCompare(b);
+    };
+
+    // Python
+    const isTest = (p) => /(^|\/)(test_[^/]*|[^/]*_test)\.py$/.test(p);
+    const py = paths.filter((p) => p.endsWith(".py") && !isTest(p) && !p.endsWith("__init__.py") && depth(p) <= 2)
+      .sort(byPriority(["main.py", "app.py", "run.py", "cli.py", "manage.py"]));
+    for (const p of py.slice(0, 6)) add("python", `python3 ${q(p)}`);
+    if (paths.some(isTest)) add("python", "python3 -m pytest -q", "pytest (run tests)");
+
+    // Node
+    const pkg = fileMap.get("package.json");
+    if (pkg) {
+      try {
+        const scripts = JSON.parse(pkg).scripts ?? {};
+        if (scripts.start) add("node", "npm start --silent", "npm start");
+        if (scripts.test) add("node", "npm test --silent", "npm test");
+      } catch { /* ভুল package.json — বাদ */ }
+    }
+    const js = paths.filter((p) => /\.(c|m)?js$/.test(p) && depth(p) <= 2 && !/(^|\/)(script|app)\.js$/.test(p) || /(^|\/)(index|main|server|app)\.(c|m)?js$/.test(p) && depth(p) <= 2)
+      .filter((p) => !/\.config\.|(^|\/)(public|static|assets|www)\//.test(p))
+      .sort(byPriority(["index.js", "main.js", "server.js", "app.js"]));
+    // index.html থাকলে ব্রাউজারের JS (script.js, app.js ইত্যাদি) টার্মিনালে চালানোর মানে নেই
+    const hasWeb = !!findEntry(fileMap);
+    for (const p of js.slice(0, 6)) {
+      if (hasWeb && !/(^|\/)(server|index|main)\.(c|m)?js$/.test(p)) continue;
+      add("node", `node ${q(p)}`);
+    }
+    for (const p of paths.filter((x) => x.endsWith(".ts") && !x.endsWith(".d.ts") && depth(x) <= 2).slice(0, 3)) {
+      add("node", `ts-node ${q(p)}`);
+    }
+    return out;
+  }
+
+  /** কমান্ড দেখে কোন ভাষার sandbox লাগবে */
+  const languageForCommand = (cmd) => (/^\s*(node|npm|npx|ts-node|jest|tsc)\b/.test(cmd) ? "node" : "python");
+
   return {
     parseFiles, mergeFiles, makeZip, buildPreview, findEntry, infoToFile, isRunnableHtml,
-    cleanPath, readZip, decodeText, stripCommonRoot, fileColor,
+    cleanPath, readZip, decodeText, stripCommonRoot, fileColor, detectTargets, languageForCommand,
   };
 })();

@@ -197,6 +197,8 @@
                 </div>
               </div>
               <button class="btn btn-sm" id="wsZip" type="button" aria-label="Download ZIP"><span data-icon="download"></span><span class="lbl">ZIP</span></button>
+              <button class="icon-btn" id="wsPreview" type="button" title="Preview the web page" aria-label="Preview the web page" hidden><span data-icon="eye"></span></button>
+              <button class="icon-btn" id="wsTermBtn" type="button" title="Terminal" aria-label="Show terminal"><span data-icon="terminal"></span></button>
               <button class="btn btn-sm btn-primary" id="wsRun" type="button" aria-label="Run project"><span data-icon="play" data-size="14"></span><span class="lbl">Run</span></button>
               <button class="btn btn-sm ws-chat-btn" id="wsChatBtn" type="button" aria-label="Back to chat"><span data-icon="chat"></span><span class="lbl">Chat</span></button>
               <button class="icon-btn" id="wsClose" type="button" title="Close editor" aria-label="Close editor"><span data-icon="x"></span></button>
@@ -215,6 +217,22 @@
               <div class="ws-empty" id="wsEmpty">
                 <span data-icon="editor" data-size="40"></span>
                 <p>Pick a file on the left, create one with <b>+</b>,<br>or drop a folder or ZIP here.</p>
+              </div>
+              <!-- টার্মিনাল: sandbox-এ কোড চালানো -->
+              <div class="ws-term" id="wsTerm" hidden>
+                <div class="term-head">
+                  <span class="term-title"><span data-icon="terminal" data-size="15"></span><span class="lbl">Terminal</span></span>
+                  <select class="term-target" id="termTarget" aria-label="What to run"></select>
+                  <button class="btn btn-sm term-input" id="termStdinBtn" type="button" title="Text your program reads with input() or stdin" aria-label="Program input"><span data-icon="pencil" data-size="14"></span><span class="lbl">Input</span></button>
+                  <button class="btn btn-sm btn-primary" id="termRun" type="button"></button>
+                  <button class="btn btn-sm term-fix" id="termFix" type="button" hidden><span data-icon="wand" data-size="15"></span><span>Fix with CodyZen</span></button>
+                  <span class="term-spacer"></span>
+                  <button class="icon-btn" id="termClear" type="button" title="Clear" aria-label="Clear terminal"><span data-icon="trash" data-size="16"></span></button>
+                  <button class="icon-btn" id="termClose" type="button" title="Hide terminal" aria-label="Hide terminal"><span data-icon="x" data-size="16"></span></button>
+                </div>
+                <textarea class="term-stdin" id="termStdin" rows="2" placeholder="Input for your program (what input() or stdin will read)…" hidden></textarea>
+                <pre class="term-out" id="termOut" aria-live="polite"></pre>
+                <div class="term-note" id="termNote"></div>
               </div>
             </div>
           </div>

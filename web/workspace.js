@@ -4,7 +4,7 @@
 
 import { CodyZenProject as Project } from "./project.js";
 import { icon } from "./icons.js";
-import { saveChats, projectFiles, esc } from "./store.js";
+import { API, saveChats, projectFiles, esc } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
 let els;
@@ -18,6 +18,10 @@ const collapsed = new Set();
 let recentlyChanged = new Set();
 let saveTimer = null;
 let hooks = {};
+let runStatus = null;      // সার্ভারে কোড চালানো যায় কি না
+let runStatusAt = 0;
+let runController = null;  // চলমান Run থামানোর জন্য
+let lastRun = null;        // { command, exit, output } — "Fix with CodyZen"-এর জন্য
 
 const filesOf = (c) => projectFiles(c, Project.mergeFiles);
 const files = () => (chat ? filesOf(chat) : {});
@@ -51,8 +55,15 @@ new MutationObserver(() => editor?.setTheme(document.documentElement.dataset.the
 // ---------------------------------------------------------------------------
 // খোলা / বন্ধ
 // ---------------------------------------------------------------------------
+function resetTerminal() {
+  runController?.abort();
+  lastRun = null;
+  if (els) { els.termOut.textContent = ""; els.termFix.hidden = true; }
+}
+
 export async function open(c, path) {
   if (chat !== c) {
+    resetTerminal();
     chat = c;
     tabs = [];
     active = null;
@@ -62,6 +73,7 @@ export async function open(c, path) {
   els.view.classList.add("ws-open");
   setPane("editor");
   render();
+  refreshRunStatus();
   await ensureEditor();
   const target = path && files()[path] !== undefined ? path : active ?? pickDefault();
   if (target) openFile(target);
@@ -76,6 +88,7 @@ export function close() {
 
 /** অন্য চ্যাটে গেলে বা নতুন চ্যাট শুরু হলে */
 export function detach() {
+  resetTerminal();
   close();
   chat = null;
   tabs = [];
@@ -215,8 +228,8 @@ function render() {
       <button type="button" class="tx" aria-label="Close ${esc(t)}">${icon("x", 13)}</button>
     </div>`).join("");
   els.tabs.hidden = !tabs.length;
-  els.run.disabled = !Project.findEntry(new Map(Object.entries(f)));
   els.zip.disabled = !paths.length;
+  renderRunControls();
 }
 
 // ---------------------------------------------------------------------------
@@ -320,6 +333,160 @@ async function addUploads(list) {
 }
 
 // ---------------------------------------------------------------------------
+// টার্মিনাল: sandbox-এ কোড চালানো
+// ---------------------------------------------------------------------------
+const fileMap = () => new Map(Object.entries(files()));
+const CUSTOM = "__custom__";
+
+async function refreshRunStatus(force = false) {
+  if (!force && runStatus && Date.now() - runStatusAt < 30_000) return;
+  try {
+    runStatus = await (await fetch(`${API}/api/run/status`)).json();
+  } catch {
+    runStatus = { status: "error", detail: "Can't reach the CodyZen server." };
+  }
+  runStatusAt = Date.now();
+  renderRunControls();
+}
+
+function targets() {
+  const list = Project.detectTargets(fileMap());
+  if (chat?.runCustom) {
+    list.push({ id: CUSTOM, language: Project.languageForCommand(chat.runCustom), command: chat.runCustom, label: chat.runCustom });
+  }
+  return list;
+}
+
+function selectedTarget() {
+  const list = targets();
+  return list.find((t) => t.id === chat?.runTarget) ?? list[0] ?? null;
+}
+
+function renderRunControls() {
+  if (!els || !chat) return;
+  const list = targets();
+  const sel = selectedTarget();
+  const web = !!Project.findEntry(fileMap());
+  const canRun = runStatus?.status === "ok";
+  els.termTarget.innerHTML =
+    list.map((t) => `<option value="${esc(t.id)}"${t.id === sel?.id ? " selected" : ""}>${esc(t.label)}</option>`).join("") +
+    `<option value="${CUSTOM}:new">Custom command…</option>`;
+  els.preview.hidden = !web;
+  // Run: চালানোর মতো কিছু থাকলে টার্মিনালে, না থাকলে web প্রিভিউ
+  els.run.disabled = runController ? false : !(sel ? canRun : web);
+  els.run.title = sel && !canRun ? runStatus?.detail ?? "" : "Run (Ctrl+Enter)";
+  els.termRun.disabled = !runController && (!sel || !canRun);
+  els.termRun.innerHTML = runController ? `${icon("stop", 14)}<span>Stop</span>` : `${icon("play", 14)}<span>Run</span>`;
+  els.termRun.classList.toggle("stop", !!runController);
+  els.run.classList.toggle("stop", !!runController);
+  els.run.querySelector(".lbl").textContent = runController ? "Stop" : "Run";
+  els.termNote.textContent = !runStatus ? "" : canRun ? `Python 3.12 · Node 22 · no internet · ${runStatus.limits?.timeout ?? 20}s limit` : runStatus.detail;
+}
+
+function toggleTerminal(show = els.term.hidden) {
+  els.term.hidden = !show;
+  els.termBtn.classList.toggle("on", show);
+  if (show) refreshRunStatus();
+}
+
+function out(text, cls = "") {
+  const span = document.createElement("span");
+  if (cls) span.className = cls;
+  span.textContent = text;
+  els.termOut.append(span);
+  els.termOut.scrollTop = els.termOut.scrollHeight;
+}
+
+async function runSelected() {
+  if (runController) { runController.abort(); return; }
+  const t = selectedTarget();
+  if (!t) {
+    const html = Project.buildPreview(fileMap());
+    if (html) hooks.openPreview(html, chat.title);
+    return;
+  }
+  toggleTerminal(true);
+  await refreshRunStatus();
+  if (runStatus?.status !== "ok") { out(`${runStatus?.detail ?? "Running code is not available."}\n`, "err"); return; }
+  clearTimeout(saveTimer);
+  persist();
+  els.termFix.hidden = true;
+  els.termOut.textContent = "";
+  out(`$ ${t.command}\n`, "cmd");
+  runController = new AbortController();
+  renderRunControls();
+  const started = Date.now();
+  let output = "";
+  let end = null;
+  try {
+    const res = await fetch(`${API}/api/run`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ language: t.language, command: t.command, files: files(), stdin: els.termStdin.value }),
+      signal: runController.signal,
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `Server error (${res.status})`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) !== -1) {
+        const raw = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!raw) continue;
+        const ev = JSON.parse(raw);
+        if (ev.error) throw new Error(ev.error);
+        if (ev.stream) { out(ev.data, ev.stream === "stderr" ? "err" : ""); output += ev.data; }
+        if ("exit" in ev) end = ev;
+      }
+    }
+  } catch (err) {
+    if (err.name === "AbortError") out("\n■ Stopped.\n", "meta");
+    else out(`\n${err.message}\n`, "err");
+  } finally {
+    runController = null;
+    renderRunControls();
+  }
+  if (!end) return;
+  const secs = ((end.duration_ms ?? Date.now() - started) / 1000).toFixed(1);
+  let msg;
+  if (end.timed_out) msg = `⏱ Stopped: took longer than ${runStatus?.limits?.timeout ?? 20}s.`;
+  else if (end.truncated) msg = "✂ Stopped: the output was too long.";
+  else if (end.killed) msg = `⚠ Stopped: ran out of memory (limit ${runStatus?.limits?.memory ?? "512m"}).`;
+  else msg = `${end.exit === 0 ? "✓" : "✗"} Exited with code ${end.exit} in ${secs}s.`;
+  out(`\n${msg}\n`, end.exit === 0 && !end.timed_out ? "ok" : "meta");
+  lastRun = { command: t.command, exit: end.exit, output, note: msg };
+  els.termFix.hidden = end.exit === 0 && !end.timed_out && !end.truncated;
+}
+
+function fixWithCodyZen() {
+  if (!lastRun || !hooks.ask) return;
+  const tail = lastRun.output.length > 4000 ? `…\n${lastRun.output.slice(-4000)}` : lastRun.output;
+  hooks.ask(
+    `I ran \`${lastRun.command}\` and it failed. ${lastRun.note}\n\nTerminal output:\n\`\`\`text\n${tail.trim() || "(no output)"}\n\`\`\`\n\nPlease find the cause and give me the fixed files.`,
+  );
+}
+
+async function onTargetChange() {
+  const v = els.termTarget.value;
+  if (v === `${CUSTOM}:new`) {
+    const cmd = await hooks.askText("Custom command", chat.runCustom ?? "", "e.g. python3 -m mypkg --help");
+    if (cmd) { chat.runCustom = cmd; chat.runTarget = CUSTOM; persist(); }
+  } else {
+    chat.runTarget = v;
+    persist();
+  }
+  renderRunControls();
+}
+
+// ---------------------------------------------------------------------------
 export function initWorkspace(h) {
   hooks = h;
   els = {
@@ -329,13 +496,28 @@ export function initWorkspace(h) {
     run: $("wsRun"), zip: $("wsZip"), close: $("wsClose"), newFile: $("wsNewFile"),
     upload: $("wsUpload"), uploadMenu: $("wsUploadMenu"), fileInput: $("wsFileInput"), dirInput: $("wsDirInput"),
     filesBtn: $("wsFilesBtn"), chatBtn: $("wsChatBtn"),
+    preview: $("wsPreview"), termBtn: $("wsTermBtn"), term: $("wsTerm"), termTarget: $("termTarget"),
+    termRun: $("termRun"), termFix: $("termFix"), termClear: $("termClear"), termClose: $("termClose"),
+    termStdinBtn: $("termStdinBtn"), termStdin: $("termStdin"), termOut: $("termOut"), termNote: $("termNote"),
   };
 
   els.close.onclick = () => close();
   els.newFile.onclick = () => newFile();
-  els.run.onclick = () => {
-    const html = Project.buildPreview(new Map(Object.entries(files())));
+  els.run.onclick = runSelected;
+  els.termRun.onclick = runSelected;
+  els.preview.onclick = () => {
+    const html = Project.buildPreview(fileMap());
     if (html) hooks.openPreview(html, chat.title);
+  };
+  els.termBtn.onclick = () => toggleTerminal();
+  els.termClose.onclick = () => toggleTerminal(false);
+  els.termClear.onclick = () => { els.termOut.textContent = ""; els.termFix.hidden = true; };
+  els.termFix.onclick = fixWithCodyZen;
+  els.termTarget.onchange = onTargetChange;
+  els.termStdinBtn.onclick = () => {
+    els.termStdin.hidden = !els.termStdin.hidden;
+    els.termStdinBtn.classList.toggle("on", !els.termStdin.hidden);
+    if (!els.termStdin.hidden) els.termStdin.focus();
   };
   els.zip.onclick = () => hooks.downloadZip(new Map(Object.entries(files())), chat.title);
   els.filesBtn.onclick = () => els.tree.classList.toggle("open");
@@ -400,12 +582,16 @@ export function initWorkspace(h) {
     if (tab && e.button === 1) closeTab(tab.dataset.path);
   });
 
-  // Ctrl+S: সাথে সাথে সেভ (এমনিতেও নিজে নিজে সেভ হয়)
+  // Ctrl+S: সাথে সাথে সেভ (এমনিতেও নিজে নিজে সেভ হয়); Ctrl+Enter: Run
   document.addEventListener("keydown", (e) => {
-    if (isOpen() && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    if (!isOpen() || !(e.ctrlKey || e.metaKey)) return;
+    if (e.key.toLowerCase() === "s") {
       e.preventDefault();
       clearTimeout(saveTimer);
       persist();
+    } else if (e.key === "Enter" && els.ws.contains(document.activeElement)) {
+      e.preventDefault();
+      if (!els.run.disabled) runSelected();
     }
   });
 }

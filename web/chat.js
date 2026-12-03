@@ -485,7 +485,16 @@ export function initChat(opts = {}) {
 
   els.newChatBtn.onclick = () => { if (!controller) nav(`#/${mode}`); };
   els.wsToggle.onclick = toggleWorkspace;
-  ws.initWorkspace({ openPreview, downloadZip, askText, toast, onFilesChanged: () => onChange() });
+  ws.initWorkspace({
+    openPreview, downloadZip, askText, toast,
+    onFilesChanged: () => onChange(),
+    // টার্মিনালের "Fix with CodyZen": error সহ প্রশ্ন চ্যাটে পাঠানো
+    ask: (text) => {
+      if (controller) { toast("Wait for the current answer to finish."); return; }
+      if (!wide()) ws.setPane("chat");
+      send(text);
+    },
+  });
   els.convosToggle.onclick = () => els.convos.classList.toggle("open");
 
   els.modelBtn.onclick = (e) => { e.stopPropagation(); toggleModelMenu(els.modelMenu.hidden); };

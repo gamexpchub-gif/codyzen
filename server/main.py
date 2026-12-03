@@ -23,6 +23,9 @@ CodyZen AI — সার্ভার
   PLANS_ENABLED       প্ল্যান (Free/Pro/Max) দেখাবে কি না (ডিফল্ট: 0 — এখন সব ফ্রি)
   NUM_CTX             মডেল একবারে কত token মনে রাখবে (ডিফল্ট: 8192)
   RATE_LIMIT_PER_MIN  একজন মিনিটে কয়টা প্রশ্ন করতে পারবে (ডিফল্ট: 20)
+  RUNNER_URL          কোড চালানোর sandbox (Runner) কোথায় — না দিলে কোড চালানো বন্ধ
+  RUNNER_TOKEN        Runner-এর token (Runner-এ দেওয়া থাকলে)
+  RUN_RATE_PER_MIN    একজন মিনিটে কয়বার কোড চালাতে পারবে (ডিফল্ট: 10)
   WEB_DIR             website ফাইলের ফোল্ডার  (ডিফল্ট: ../web)
 """
 
@@ -53,6 +56,9 @@ AUTO_PULL = os.getenv("AUTO_PULL", "1") not in ("0", "false", "no")
 # পেমেন্ট সিস্টেম চালু না হওয়া পর্যন্ত সব মডেল সবার জন্য ফ্রি, প্ল্যানের ব্যাজও লুকানো
 PLANS_ENABLED = os.getenv("PLANS_ENABLED", "0") in ("1", "true", "yes")
 NUM_CTX = int(os.getenv("NUM_CTX", "8192"))
+RUNNER_URL = os.getenv("RUNNER_URL", "").rstrip("/")
+RUNNER_TOKEN = os.getenv("RUNNER_TOKEN", "")
+RUN_RATE_PER_MIN = int(os.getenv("RUN_RATE_PER_MIN", "10"))
 WEB_DIR = Path(os.getenv("WEB_DIR", Path(__file__).resolve().parent.parent / "web"))
 
 # মডেল একবারে কতটা কথা মনে রাখবে (পুরনো কথা এর বেশি হলে কেটে দেওয়া হয়)
@@ -132,6 +138,13 @@ When the user asks you to build something:
 6. Write secure, maintainable code: validate input, handle errors, never hard-code secrets, and keep functions small with clear names.
 
 When the user reports an error or asks for a change: briefly explain the cause or the plan, then output the FULL updated content of every changed file, using the same filename= format. Do not repeat files that did not change.
+
+Running code: the user can press Run to execute the project in a sandbox with Python 3.12 or Node.js 22.
+The sandbox has NO internet, so pip/npm install does not work. Preinstalled Python packages: requests, numpy, pandas,
+flask, fastapi, pydantic, pytest, beautifulsoup4, pyyaml, rich, python-dateutil. Preinstalled Node packages (use
+require): express, lodash, axios, dayjs, uuid, jest, typescript, ts-node. Programs run for at most about 20 seconds and
+cannot serve web pages, so for anything visual build a static web front-end (index.html) that runs in the preview.
+When the user shares an error from the terminal, find the real cause and give the corrected files.
 
 Think through the design and edge cases step by step before writing code.
 """ + _IDENTITY
@@ -278,14 +291,15 @@ class ChatRequest(BaseModel):
 # Rate limit — একজন যেন সার্ভার দখল করে না ফেলে
 # ---------------------------------------------------------------------------
 _hits: dict[str, deque] = defaultdict(deque)
+_run_hits: dict[str, deque] = defaultdict(deque)
 
 
-def check_rate_limit(ip: str):
+def check_rate_limit(ip: str, hits: dict[str, deque] = _hits, limit: int | None = None):
     now = time.monotonic()
-    q = _hits[ip]
+    q = hits[ip]
     while q and now - q[0] > 60:
         q.popleft()
-    if len(q) >= RATE_LIMIT_PER_MIN:
+    if len(q) >= (limit or RATE_LIMIT_PER_MIN):
         raise HTTPException(429, "Too many messages. Please wait a minute and try again.")
     q.append(now)
 
@@ -409,6 +423,80 @@ async def chat(req: ChatRequest, request: Request):
             yield _line({"error": "The model server is offline."})
         except Exception as e:  # noqa: BLE001 — ব্যবহারকারীকে বোধগম্য বার্তা দেখানো
             yield _line({"error": f"Something went wrong: {type(e).__name__}"})
+
+    return StreamingResponse(
+        stream(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# কোড চালানো — অনুরোধ Runner (আলাদা sandbox সার্ভিস)-এর কাছে পাঠানো হয়
+# ---------------------------------------------------------------------------
+class RunRequest(BaseModel):
+    language: Literal["python", "node"]
+    command: str = Field(min_length=1, max_length=2000)
+    files: dict[str, str] = Field(default_factory=dict)
+    stdin: str = Field(default="", max_length=100_000)
+
+
+def _runner_headers() -> dict:
+    return {"x-runner-token": RUNNER_TOKEN} if RUNNER_TOKEN else {}
+
+
+@app.get("/api/run/status")
+async def run_status():
+    """কোড চালানো যাবে কি না (website এটা দেখে Run বোতাম চালু রাখে)"""
+    if not RUNNER_URL:
+        return {"status": "off", "detail": "Running code is not set up on this server."}
+    try:
+        async with httpx.AsyncClient(timeout=4) as client:
+            r = await client.get(f"{RUNNER_URL}/health", headers=_runner_headers())
+            r.raise_for_status()
+            data = r.json()
+    except Exception:
+        return {"status": "error", "detail": "The code sandbox is offline."}
+    return {
+        "status": data.get("status", "error"),
+        "detail": "Ready" if data.get("status") == "ok" else "The code sandbox is getting ready.",
+        "languages": data.get("languages", {}),
+        "limits": data.get("limits", {}),
+    }
+
+
+@app.post("/api/run")
+async def run_code(req: RunRequest, request: Request):
+    """
+    প্রজেক্ট sandbox-এ চালানো। উত্তর NDJSON (Runner যা পাঠায় হুবহু):
+      {"start": true} … {"stream": "stdout", "data": "…"} … {"exit": 0, "duration_ms": …}
+    """
+    if not RUNNER_URL:
+        raise HTTPException(503, "Running code is not set up on this server.")
+    check_rate_limit(client_ip(request), _run_hits, RUN_RATE_PER_MIN)
+    if len(req.files) > MAX_FILES or sum(len(p) + len(c) for p, c in req.files.items()) > MAX_FILES_TOTAL_CHARS:
+        raise HTTPException(413, "This project is too big to run. Remove some large files and try again.")
+
+    async def stream():
+        try:
+            timeout = httpx.Timeout(connect=10, read=180, write=60, pool=10)
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                async with client.stream("POST", f"{RUNNER_URL}/run", json=req.model_dump(), headers=_runner_headers()) as r:
+                    if r.status_code != 200:
+                        body = (await r.aread()).decode(errors="ignore")
+                        try:
+                            detail = json.loads(body).get("detail", body)
+                        except ValueError:
+                            detail = body[:300]
+                        yield _line({"error": str(detail)})
+                        return
+                    async for raw in r.aiter_lines():
+                        if raw.strip():
+                            yield raw + "\n"
+        except httpx.ConnectError:
+            yield _line({"error": "The code sandbox is offline."})
+        except Exception as e:  # noqa: BLE001
+            yield _line({"error": f"Running failed: {type(e).__name__}"})
 
     return StreamingResponse(
         stream(),

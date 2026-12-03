@@ -1,8 +1,9 @@
 # CodyZen AI — VPS-এ এক কমান্ডে চালু:  docker compose up -d
 #
-# ৩টা অংশ:
+# ৪টা অংশ:
 #   ollama — মডেল চালায় (আপনার নিজের সার্ভারে, কোনো বাইরের API নেই)
 #   server — CodyZen API + website; চালু মডেলগুলো প্রথমবার নিজেই ডাউনলোড করে
+#   runner — Code মোডের "Run": প্রতিবার আলাদা, ইন্টারনেট-ছাড়া কন্টেইনারে কোড চালায়
 #   caddy  — HTTPS (ফ্রি SSL সার্টিফিকেট নিজে নিজে নেয়)
 
 services:
@@ -28,7 +29,26 @@ services:
       - SUMMIT_BASE=${SUMMIT_BASE:-qwen2.5-coder:32b}
       - RATE_LIMIT_PER_MIN=${RATE_LIMIT_PER_MIN:-20}
       - PLANS_ENABLED=${PLANS_ENABLED:-0}
+      - RUNNER_URL=http://runner:8001
+      - RUN_RATE_PER_MIN=${RUN_RATE_PER_MIN:-10}
       - NUM_CTX=${NUM_CTX:-8192}
+
+  # ⚠️ runner-এর কাছে Docker socket থাকে (মানে সার্ভারের ওপর পুরো নিয়ন্ত্রণ)।
+  # তাই এর কোনো port বাইরে খোলা নেই — শুধু server ভেতর থেকে ডাকে।
+  # আরও নিরাপদ করতে VPS-এ gVisor ইনস্টল করে .env-এ SANDBOX_RUNTIME=runsc দিন।
+  runner:
+    build:
+      context: .
+      dockerfile: runner/Dockerfile
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - RUN_TIMEOUT=${RUN_TIMEOUT:-20}
+      - RUN_MEMORY=${RUN_MEMORY:-512m}
+      - RUN_CPUS=${RUN_CPUS:-1}
+      - RUN_CONCURRENCY=${RUN_CONCURRENCY:-4}
+      - SANDBOX_RUNTIME=${SANDBOX_RUNTIME:-runc}
 
   caddy:
     image: caddy:2

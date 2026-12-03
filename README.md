@@ -7,6 +7,7 @@
 | ফোল্ডার | কী আছে |
 |---|---|
 | `server/` | CodyZen API (FastAPI)। প্রশ্ন নিয়ে নিজের মডেলের কাছে পাঠায়, উত্তর একটু একটু করে (streaming) ফেরত দেয়, আর website দেখায় |
+| `runner/` | Code মোডের **Run**: প্রতিবার আলাদা, ইন্টারনেট-ছাড়া Docker কন্টেইনারে Python বা Node কোড চালায় (sandbox) |
 | `web/` | Website: চ্যাট, কোড ব্লকে কপি বাটন, পুরনো চ্যাট সেভ থাকে, মোবাইলেও চলে |
 | `app/` | Android অ্যাপ (Flutter) |
 | `deploy/` | HTTPS-এর জন্য Caddy সেটিং |
@@ -98,6 +99,32 @@ docker compose logs -f server
 
 **ডোমেইন থাকলে:** DNS-এ একটা `A` record দিয়ে ডোমেইনটা VPS-এর IP-তে পয়েন্ট করুন। Caddy নিজেই ফ্রি HTTPS সার্টিফিকেট নিয়ে নেবে।
 
+### কোড চালানো (sandbox) — জরুরি তথ্য
+
+Code মোডের **Run** বোতাম আর টার্মিনাল `runner` সার্ভিস দিয়ে চলে। প্রথমবার চালু হলে runner নিজেই প্যাকেজসহ Python আর Node-এর image বানায়, এতে কয়েক মিনিট লাগে।
+
+প্রতিবার কোড চলে একটা নতুন কন্টেইনারে, যা কাজ শেষে মুছে যায়। প্রতিটা কন্টেইনারে এই নিরাপত্তাগুলো থাকে:
+
+- ইন্টারনেট বন্ধ।
+- root না, সাধারণ ইউজার হিসেবে চলে, আর সব বিশেষ ক্ষমতা (capability) বাদ।
+- ফাইল-সিস্টেম read-only। লেখা যায় শুধু ছোট দুটো জায়গায় (`/work`, `/tmp`)।
+- সময়ের সীমা (ডিফল্ট ২০ সেকেন্ড), মেমোরি (৫১২ MB), CPU (১), process (১২৮), আর আউটপুটের সীমা।
+- একসাথে কয়টা চলবে তার সীমা, আর একজন মিনিটে কয়বার চালাতে পারবে তার সীমা।
+
+⚠️ **সতর্কতা:**
+- runner-এর কাছে Docker socket থাকে, মানে সার্ভারের ওপর পুরো নিয়ন্ত্রণ। তাই এর কোনো port কখনো বাইরে খুলবেন না। এখনকার compose ফাইলে খোলা নেই।
+- আরও নিরাপদ করতে VPS-এ [gVisor](https://gvisor.dev/docs/user_guide/install/) install করে `.env`-এ `SANDBOX_RUNTIME=runsc` দিন।
+- CodyZen পাবলিক করার আগে runner-টা আলাদা একটা ছোট VPS-এ রাখাই সবচেয়ে ভালো।
+
+sandbox-এ যা যা আছে (ইন্টারনেট বন্ধ, তাই `pip`/`npm install` চলে না):
+
+| | ভার্সন আর আগে থেকে থাকা প্যাকেজ |
+|---|---|
+| Python | 3.12: requests, numpy, pandas, flask, fastapi, pydantic, pytest, beautifulsoup4, pyyaml, rich, python-dateutil |
+| Node.js | 22: express, lodash, axios, dayjs, uuid, jest, typescript, ts-node (`require` দিয়ে) |
+
+প্যাকেজ বদলাতে `runner/images/`-এর Dockerfile বদলান, তারপর image-এর ভার্সন (`:1` → `:2`) বাড়িয়ে runner আবার চালু করুন।
+
 ---
 
 ## ২. Android অ্যাপ (APK)
@@ -165,7 +192,8 @@ uvicorn server.main:app --port 8000
 - [x] মডেল পরিবার: Spark, Flow, Summit, আর মডেল বেছে নেওয়ার মেনু
 - [x] Chat মোড (HTML গেম চালানো) আর Code মোড (প্রজেক্ট বিল্ডার, ZIP, প্রিভিউ)
 - [x] Code মোডের editor: ফাইল ট্রি, ট্যাব, আপলোড, AI আপনার edit দেখে
-- [ ] Code মোডের পরের ধাপ: sandbox, agent ([রোডম্যাপ](docs/roadmap.md))
+- [x] Code মোডের sandbox: Run বোতাম, টার্মিনাল, input, "Fix with CodyZen"
+- [ ] Code মোডের পরের ধাপ: agent, যেখানে AI নিজে কোড চালিয়ে ঠিক করবে ([রোডম্যাপ](docs/roadmap.md))
 - [ ] প্ল্যান আর পেমেন্ট: লগইন, প্রতিদিনের সীমা, Razorpay / bKash
 - [ ] BPE tokenizer
 - [ ] কোড আর বহুভাষার ডেটা জোগাড়
