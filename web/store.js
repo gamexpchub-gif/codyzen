@@ -31,13 +31,28 @@ export const state = {
   selectedModel: readPref("model"),
 };
 
+/** সেভ করে; ব্রাউজারের জায়গা ভরে গেলে false ফেরত দেয় */
 export function saveChats() {
   state.chats.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  try { localStorage.setItem(CHATS_KEY, JSON.stringify(state.chats.slice(0, 200))); } catch { /* storage বন্ধ */ }
+  try {
+    localStorage.setItem(CHATS_KEY, JSON.stringify(state.chats.slice(0, 200)));
+    return true;
+  } catch {
+    return false; // storage বন্ধ, অথবা জায়গা শেষ
+  }
 }
 
 export const modeOf = (chat) => (chat?.mode === "code" ? "code" : "chat");
 export const findChat = (id) => state.chats.find((c) => c.id === id);
+
+/**
+ * Code মোডের প্রজেক্টের ফাইল: { "path": "content" }।
+ * আগে এগুলো শুধু উত্তরের ভেতরে থাকত; প্রথমবার দরকার হলে সেখান থেকে বানানো হয়।
+ */
+export function projectFiles(chat, parseAll) {
+  if (!chat.files) chat.files = parseAll ? Object.fromEntries(parseAll(chat.messages)) : {};
+  return chat.files;
+}
 
 export function newChat(mode, title) {
   const now = Date.now();

@@ -32,6 +32,10 @@ const P = {
   check: '<path d="m5 12 5 5 9-10"/>',
   chart: '<path d="M5 20V10M11 20V4M17 20v-7M3 20h18"/>',
   panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+  file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+  pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
+  editor: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M12.5 10l-1.5 2 1.5 2M16 10l1.5 2-1.5 2"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/>',
 };
 

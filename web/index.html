@@ -157,6 +157,7 @@
               <span class="mode-chip" id="modeChip"></span>
               <h2 id="chatTitle">New chat</h2>
             </div>
+            <button class="btn btn-sm ws-toggle" id="wsToggle" type="button" aria-label="Open editor" hidden><span data-icon="editor"></span><span class="lbl">Editor</span></button>
             <div class="model-picker">
               <button class="model-btn" id="modelBtn" type="button" aria-haspopup="listbox" aria-expanded="false">
                 <span data-icon="sparkle"></span><span id="modelName">CodyZen</span><span data-icon="chevronDown"></span>
@@ -180,6 +181,45 @@
           </form>
           <p class="hint">CodyZen can make mistakes. Check important code before you use it.</p>
         </div>
+
+        <!-- Code মোডের workspace: ফাইল ট্রি + ট্যাব + editor -->
+        <section class="workspace" id="workspace" aria-label="Project editor" hidden>
+          <header class="ws-head">
+            <button class="icon-btn ws-files-btn" id="wsFilesBtn" type="button" aria-label="Show files"><span data-icon="folder"></span></button>
+            <div class="ws-title"><b id="wsName">Project</b><small id="wsCount"></small></div>
+            <div class="ws-actions">
+              <button class="icon-btn" id="wsNewFile" type="button" title="New file" aria-label="New file"><span data-icon="plus"></span></button>
+              <div class="ws-upload">
+                <button class="icon-btn" id="wsUpload" type="button" title="Upload" aria-label="Upload files" aria-haspopup="menu"><span data-icon="upload"></span></button>
+                <div class="popover up-menu" id="wsUploadMenu" role="menu" hidden>
+                  <button type="button" role="menuitem" data-up="files"><span data-icon="file"></span>Files or a ZIP</button>
+                  <button type="button" role="menuitem" data-up="dir"><span data-icon="folder"></span>A whole folder</button>
+                </div>
+              </div>
+              <button class="btn btn-sm" id="wsZip" type="button" aria-label="Download ZIP"><span data-icon="download"></span><span class="lbl">ZIP</span></button>
+              <button class="btn btn-sm btn-primary" id="wsRun" type="button" aria-label="Run project"><span data-icon="play" data-size="14"></span><span class="lbl">Run</span></button>
+              <button class="btn btn-sm ws-chat-btn" id="wsChatBtn" type="button" aria-label="Back to chat"><span data-icon="chat"></span><span class="lbl">Chat</span></button>
+              <button class="icon-btn" id="wsClose" type="button" title="Close editor" aria-label="Close editor"><span data-icon="x"></span></button>
+            </div>
+            <input type="file" id="wsFileInput" multiple hidden>
+            <input type="file" id="wsDirInput" webkitdirectory multiple hidden>
+          </header>
+          <div class="ws-body">
+            <nav class="ws-tree" id="wsTree" aria-label="Files">
+              <div class="ws-tree-head">Files</div>
+              <div class="ws-tree-list" id="wsTreeList" role="tree"></div>
+            </nav>
+            <div class="ws-main">
+              <div class="ws-tabs" id="wsTabs" role="tablist" hidden></div>
+              <div class="ws-editor" id="wsEditor" hidden></div>
+              <div class="ws-empty" id="wsEmpty">
+                <span data-icon="editor" data-size="40"></span>
+                <p>Pick a file on the left, create one with <b>+</b>,<br>or drop a folder or ZIP here.</p>
+              </div>
+            </div>
+          </div>
+          <footer class="ws-status"><span id="wsCursor"></span><span id="wsLang"></span><span id="wsSaved" class="saved"></span></footer>
+        </section>
       </section>
 
       <!-- ================= Projects ================= -->
@@ -267,6 +307,18 @@
     <!-- sandbox: কোডটা আলাদা জায়গায় চলে, আপনার চ্যাট বা ডেটা ছুঁতে পারে না -->
     <iframe id="previewFrame" title="Preview" sandbox="allow-scripts allow-modals allow-pointer-lock"></iframe>
   </dialog>
+
+  <dialog class="ask" id="askDialog">
+    <form method="dialog" id="askForm">
+      <h3 id="askTitle">Name</h3>
+      <input class="field" id="askInput" autocomplete="off" spellcheck="false">
+      <div class="ask-btns">
+        <button class="btn" value="cancel" type="submit" formnovalidate>Cancel</button>
+        <button class="btn btn-primary" value="ok" type="submit">OK</button>
+      </div>
+    </form>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <script type="module" src="app.js"></script>
 </body>

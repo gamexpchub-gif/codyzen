@@ -142,6 +142,49 @@ def system_prompt(model: CodyZenModel, mode: Mode = "chat") -> str:
     return template.format(name=model.name)
 
 
+# প্রজেক্টের ফাইল মডেলকে দেখানোর জন্য কতটা জায়গা (অক্ষর) — context-এর প্রায় অর্ধেক
+FILES_BUDGET_CHARS = int(NUM_CTX * 1.6)
+MAX_FILES = 400
+MAX_FILES_TOTAL_CHARS = 2_000_000
+
+_EXT_LANG = {
+    "py": "python", "js": "javascript", "mjs": "javascript", "jsx": "jsx", "ts": "typescript", "tsx": "tsx",
+    "html": "html", "htm": "html", "css": "css", "json": "json", "md": "markdown", "java": "java", "kt": "kotlin",
+    "php": "php", "sql": "sql", "rs": "rust", "go": "go", "dart": "dart", "c": "c", "cpp": "cpp", "cs": "csharp",
+    "sh": "bash", "yml": "yaml", "yaml": "yaml", "xml": "xml", "vue": "vue", "svelte": "svelte",
+}
+
+
+def project_context(files: dict[str, str], active: str | None) -> str:
+    """
+    Code মোডে: ব্যবহারকারীর প্রজেক্টের এখনকার ফাইলগুলো মডেলকে দেখানো।
+    জায়গা সীমিত, তাই আগে খোলা ফাইল, তারপর ছোট ফাইলগুলো; বাকিগুলোর শুধু নাম।
+    """
+    paths = sorted(files)
+    order = sorted(paths, key=lambda p: (p != active, len(files[p])))
+    shown, omitted, used = [], [], 0
+    for p in order:
+        block = f"```{_EXT_LANG.get(p.rsplit('.', 1)[-1].lower(), '')} filename={p}\n{files[p]}\n```"
+        if used + len(block) <= FILES_BUDGET_CHARS:
+            shown.append(block)
+            used += len(block)
+        else:
+            omitted.append(p)
+    tree = "\n".join(f"- {p}" + ("  (open in the editor)" if p == active else "") for p in paths)
+    out = (
+        "\n\n## The user's current project\n"
+        "These are the latest versions of the project files. The user may have edited them by hand in the "
+        "CodyZen editor, so always build on these versions, not on older code from the conversation.\n\n"
+        f"File tree:\n{tree}\n\n" + "\n\n".join(shown)
+    )
+    if omitted:
+        out += (
+            "\n\nNot shown because of space: " + ", ".join(omitted)
+            + ". If you need one of them, ask the user to open it or paste it."
+        )
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Ollama-র সাথে কাজ
 # ---------------------------------------------------------------------------
@@ -227,6 +270,8 @@ class ChatRequest(BaseModel):
     messages: list[Message] = Field(min_length=1, max_length=200)
     model: str | None = None  # spark / flow / summit; না দিলে ডিফল্ট
     mode: Mode = "chat"       # chat অথবা code
+    files: dict[str, str] | None = None  # Code মোড: প্রজেক্টের এখনকার ফাইল { path: content }
+    active_file: str | None = None       # editor-এ এখন যে ফাইল খোলা
 
 
 # ---------------------------------------------------------------------------
@@ -324,11 +369,17 @@ async def chat(req: ChatRequest, request: Request):
     if status != "ready":
         raise HTTPException(503, f"{model.name}: {detail}")
 
+    prompt = system_prompt(model, req.mode)
+    if req.mode == "code" and req.files:
+        if len(req.files) > MAX_FILES or sum(len(p) + len(c) for p, c in req.files.items()) > MAX_FILES_TOTAL_CHARS:
+            raise HTTPException(413, "This project is too big to send. Remove some large files and try again.")
+        prompt += project_context(req.files, req.active_file)
+
     payload = {
         "model": model.base,
         "stream": True,
         "options": {"num_ctx": NUM_CTX},
-        "messages": [{"role": "system", "content": system_prompt(model, req.mode)}] + trim_history(req.messages),
+        "messages": [{"role": "system", "content": prompt}] + trim_history(req.messages),
     }
 
     async def stream():

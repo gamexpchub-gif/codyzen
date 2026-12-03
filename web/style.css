@@ -827,6 +827,102 @@ body[data-view="chat"] .main { overflow: hidden; }
 .hint { text-align: center; font-size: 12px; color: var(--faint); margin: 8px 16px 12px; }
 
 /* =========================================================================
+   Code workspace: ফাইল ট্রি + ট্যাব + editor
+   ========================================================================= */
+.ws-toggle .lbl { display: inline; }
+.chat-title { overflow: hidden; }
+.view-chat.ws-open .chat-title .mode-chip { display: none; }
+.ws-title { flex: 1; }
+.view-chat.ws-open .ws-toggle { border-color: var(--accent); color: var(--accent-text); }
+
+.workspace {
+  order: 1;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  overflow: hidden;
+  backdrop-filter: blur(14px);
+}
+.view-chat.ws-open .chat-main { order: 2; flex: 0 0 400px; }
+.workspace.drop { outline: 2px dashed var(--accent); outline-offset: -6px; }
+
+.ws-head { display: flex; align-items: center; gap: 8px; padding: 9px 10px 9px 14px; border-bottom: 1px solid var(--border-soft); }
+.ws-title { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.ws-title b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-title small { color: var(--muted); font-size: 12px; }
+.ws-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.ws-actions .icon-btn { width: 36px; height: 36px; }
+.ws-files-btn, .ws-chat-btn { display: none !important; }
+.ws-upload { position: relative; }
+.up-menu { width: 230px; padding: 6px; }
+.up-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 0; background: none; border-radius: 10px; text-align: left; font-size: 14px; }
+.up-menu button:hover { background: var(--hover); }
+.btn:disabled { opacity: 0.45; cursor: default; transform: none; box-shadow: none; }
+
+.ws-body { flex: 1; min-height: 0; display: flex; position: relative; }
+.ws-tree { width: 236px; flex-shrink: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border-soft); background: color-mix(in srgb, var(--panel-2) 60%, transparent); }
+.ws-tree-head { padding: 10px 16px 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
+.ws-tree-list { flex: 1; overflow: auto; padding-bottom: 12px; }
+.tree-empty { color: var(--muted); font-size: 13px; padding: 10px 16px; line-height: 1.5; }
+.tr { display: flex; align-items: center; gap: 6px; height: 30px; margin: 1px 6px; padding-right: 4px; border-radius: 8px; color: var(--muted); font-size: 13.5px; cursor: pointer; user-select: none; }
+.tr:hover { background: var(--hover); color: var(--text); }
+.tr.active { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text); }
+.tr .tw { width: 14px; display: inline-flex; color: var(--faint); flex-shrink: 0; }
+.tr .fd { color: #fbbf24; }
+.fi { display: inline-flex; color: var(--fc, var(--muted)); flex-shrink: 0; }
+.tr .tn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr.changed .tn::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); vertical-align: 1px; }
+.tr .ta { display: flex; opacity: 0; }
+.tr:hover .ta, .tr.active .ta, .tr:focus-within .ta { opacity: 1; }
+.tr .ta button { border: 0; background: none; color: var(--faint); padding: 4px; border-radius: 6px; display: grid; place-items: center; }
+.tr .ta button:hover { color: var(--text); background: var(--hover); }
+.tr .ta button[data-act="delete"]:hover { color: var(--err); }
+
+.ws-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ws-tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--border-soft); background: color-mix(in srgb, var(--panel-2) 60%, transparent); scrollbar-width: thin; }
+.tab { display: flex; align-items: center; gap: 7px; padding: 0 6px 0 12px; height: 38px; border-right: 1px solid var(--border-soft); color: var(--muted); font-size: 13px; white-space: nowrap; cursor: pointer; }
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--text); background: var(--code-bg); box-shadow: inset 0 2px 0 var(--accent); }
+:root[data-theme="light"] .tab.active { background: #fff; }
+.tab .tx { border: 0; background: none; color: var(--faint); padding: 4px; border-radius: 6px; display: grid; place-items: center; }
+.tab .tx:hover { color: var(--text); background: var(--hover); }
+.ws-editor { flex: 1; min-height: 0; overflow: hidden; background: var(--code-bg); }
+:root[data-theme="light"] .ws-editor { background: #fff; }
+.ws-editor .cm-editor { height: 100%; }
+.ws-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; color: var(--muted); padding: 24px; }
+.ws-empty > span { color: var(--accent-text); opacity: 0.8; }
+.ws-status { display: flex; gap: 18px; padding: 5px 14px; border-top: 1px solid var(--border-soft); font-size: 12px; color: var(--muted); font-family: "JetBrains Mono", ui-monospace, monospace; }
+.ws-status .saved { margin-left: auto; color: var(--ok); }
+.ws-status .saved.bad { color: var(--err); }
+
+.code-head .open-file { color: var(--accent-text); }
+
+/* --- নাম জিজ্ঞেস করার ডায়ালগ আর বার্তা --- */
+.ask { width: min(420px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--border-strong); border-radius: 18px; background: var(--popover); color: var(--text); box-shadow: var(--glow); }
+.ask::backdrop { background: rgb(5 3 20 / 0.55); }
+.ask h3 { font-size: 17px; margin-bottom: 12px; }
+.ask .field { width: 100%; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 14px; }
+.ask-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 60;
+  transform: translateX(-50%);
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 12px 18px;
+  border-radius: 14px;
+  background: var(--popover);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 20px 50px -20px rgb(0 0 0 / 0.6);
+  font-size: 14px;
+}
+
+/* =========================================================================
    Pages: Projects, History, Settings
    ========================================================================= */
 .view-page { max-width: 1180px; width: 100%; }
@@ -940,6 +1036,28 @@ body[data-view="chat"] .main { overflow: hidden; }
   }
 }
 
+@media (max-width: 1279px) {
+  .view-chat.ws-open .chat-main { flex-basis: 340px; }
+  .ws-tree { width: 200px; }
+}
+
+/* editor খোলা থাকলে প্রজেক্টের তালিকা পাশ থেকে খোলে */
+.view-chat.ws-open { position: relative; }
+.view-chat.ws-open .convos {
+  position: absolute;
+  z-index: 25;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(300px, 85vw);
+  border-radius: 0 20px 20px 0;
+  transform: translateX(-105%);
+  transition: transform 0.2s ease;
+  background: var(--popover);
+}
+.view-chat.ws-open .convos.open { transform: none; box-shadow: 0 0 60px rgb(0 0 0 / 0.5); }
+.view-chat.ws-open .convos-toggle { display: inline-grid; }
+
 @media (max-width: 1100px) {
   .convos {
     position: absolute;
@@ -999,6 +1117,33 @@ body[data-view="chat"] .main { overflow: hidden; }
   .theme-cards { grid-template-columns: 1fr; }
   .hist-meta .tag { display: none; }
   .preview { width: 100vw; height: 100dvh; max-width: none; max-height: none; border-radius: 0; }
+
+  /* ফোনে: একসাথে একটাই — Editor অথবা Chat */
+  .view-chat.ws-open.ws-pane-editor .chat-main { display: none; }
+  .view-chat.ws-open.ws-pane-chat .workspace { display: none; }
+  .view-chat.ws-open .chat-main { flex: 1; }
+  .ws-files-btn, .ws-chat-btn { display: inline-flex !important; }
+  .ws-actions .btn .lbl, .ws-toggle .lbl { display: none; }
+  .ws-actions .btn-sm { width: 36px; padding: 0; }
+  .ws-title b { font-size: 14px; }
+  .ws-head { padding: 8px; gap: 4px; }
+  .ws-actions { gap: 2px; }
+  .ws-tree {
+    position: absolute;
+    z-index: 5;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(270px, 80%);
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+    background: var(--popover);
+    box-shadow: 0 0 40px rgb(0 0 0 / 0.4);
+  }
+  .ws-tree.open { transform: none; }
+  .tr { height: 38px; }
+  .tr .ta { opacity: 1; }
+  .workspace { border-radius: 16px; }
 }
 
 @media (max-width: 480px) {

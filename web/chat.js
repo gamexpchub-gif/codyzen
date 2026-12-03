@@ -3,8 +3,9 @@
 
 import { CodyZenProject as Project } from "./project.js";
 import { icon } from "./icons.js";
+import * as ws from "./workspace.js";
 import {
-  API, state, saveChats, newChat, deleteChat, findChat, modeOf, esc, timeAgo, writePref, MODEL_INFO,
+  API, state, saveChats, newChat, deleteChat, findChat, modeOf, esc, timeAgo, writePref, MODEL_INFO, projectFiles,
 } from "./store.js";
 
 const MODES = {
@@ -60,8 +61,9 @@ function codeBlockHTML(info, code) {
   const file = Project.infoToFile(info);
   const runnable = Project.isRunnableHtml(lang, file, code);
   const label = file ? `<span class="file">${esc(file)}</span>` : `<span>${esc(lang || "code")}</span>`;
+  const openBtn = file && mode === "code" ? `<button type="button" class="open-file" data-path="${esc(file)}">${icon("editor", 13)} Open</button>` : "";
   return (
-    `<div class="code-block"><div class="code-head">${label}<span class="actions">` +
+    `<div class="code-block"><div class="code-head">${label}<span class="actions">` + openBtn +
     (runnable ? `<button type="button" class="run">${icon("play", 12)} Run</button>` : "") +
     `<button type="button" class="copy">${icon("copy", 13)} <span>Copy</span></button></span></div>` +
     `<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre></div>`
@@ -142,8 +144,9 @@ function projectCardHTML(chat, index) {
     `<div class="project" data-index="${index}">` +
     `<div class="project-head">${icon("folder", 18)} Project <span class="count">${files.size} files</span></div>` +
     `<ul>${list}</ul><div class="btns">` +
-    (canRun ? `<button type="button" class="btn btn-primary proj-run">${icon("play", 14)} Run project</button>` : "") +
-    `<button type="button" class="btn proj-zip">${icon("download", 15)} Download ZIP</button></div></div>`
+    `<button type="button" class="btn btn-primary proj-edit">${icon("editor", 15)} Open in editor</button>` +
+    (canRun ? `<button type="button" class="btn proj-run">${icon("play", 14)} Run</button>` : "") +
+    `<button type="button" class="btn proj-zip">${icon("download", 15)} ZIP</button></div></div>`
   );
 }
 
@@ -192,8 +195,11 @@ function renderMessages() {
 
 function scrollDown() { els.messages.scrollTop = els.messages.scrollHeight; }
 
-/** router থেকে ডাকা হয়: #/chat, #/code, #/chat/<id> */
-export function openChat(nextMode, chatId) {
+const wide = () => matchMedia("(min-width: 1100px)").matches;
+const hasProjectFiles = (c) => Object.keys(projectFiles(c, Project.mergeFiles)).length > 0;
+
+/** router থেকে ডাকা হয়: #/chat, #/code, #/chat/<id>, #/code/<id>/editor */
+export function openChat(nextMode, chatId, extra) {
   if (controller) return;
   mode = nextMode === "code" ? "code" : "chat";
   const chat = chatId ? findChat(chatId) : null;
@@ -202,7 +208,70 @@ export function openChat(nextMode, chatId) {
   renderMessages();
   renderModelPicker();
   els.convos.classList.remove("open");
-  setTimeout(() => els.input.focus(), 0);
+  els.wsToggle.hidden = mode !== "code";
+  const cur = current();
+  // Code মোডে: ফাইল থাকলে বড় স্ক্রিনে editor নিজে খুলে যায়
+  if (mode === "code" && cur && (extra === "editor" || (wide() && hasProjectFiles(cur)))) ws.open(cur);
+  else ws.detach();
+  if (!ws.isOpen() || wide()) setTimeout(() => els.input.focus(), 0);
+}
+
+/** Editor বোতাম: workspace খোলা/বন্ধ (প্রজেক্ট না থাকলে নতুন একটা বানিয়ে) */
+function toggleWorkspace() {
+  if (controller) return;
+  if (ws.isOpen() && (wide() || els.view.classList.contains("ws-pane-editor"))) { ws.close(); return; }
+  let chat = current();
+  if (!chat) {
+    chat = newChat("code", "Untitled project");
+    chat.files = {};
+    currentId = chat.id;
+    saveChats();
+    history.replaceState(null, "", `#/code/${chat.id}`);
+    renderConvos();
+    renderMessages();
+    onChange();
+  }
+  ws.open(chat);
+}
+
+// --- ছোট ডায়ালগ আর বার্তা ---------------------------------------------------
+function askText(title, value = "", placeholder = "") {
+  return new Promise((resolve) => {
+    els.askTitle.textContent = title;
+    els.askInput.value = value;
+    els.askInput.placeholder = placeholder;
+    els.ask.returnValue = "";
+    els.ask.showModal();
+    els.askInput.focus();
+    els.askInput.select();
+    els.ask.addEventListener("close", () => resolve(els.ask.returnValue === "ok" ? els.askInput.value.trim() : null), { once: true });
+  });
+}
+
+let toastTimer;
+function toast(text) {
+  els.toast.textContent = text;
+  els.toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { els.toast.hidden = true; }, 4500);
+}
+
+/**
+ * Code মোডে AI-কে পাঠানোর আগে: পুরনো উত্তরের ফাইলগুলো ছোট করে "[Wrote file: ...]" করা,
+ * কারণ ফাইলগুলোর এখনকার সংস্করণ আলাদা করে পাঠানো হয় (জায়গা বাঁচে)।
+ */
+function compactHistory(messages) {
+  return messages.map(({ role, content }) => {
+    if (role !== "assistant") return { role, content };
+    let out = "";
+    content.split("```").forEach((part, i) => {
+      if (i % 2 === 0) { out += part; return; }
+      const nl = part.indexOf("\n");
+      const path = nl === -1 ? null : Project.infoToFile(part.slice(0, nl));
+      out += path ? `\n[Wrote file: ${path}]\n` : "```" + part + "```";
+    });
+    return { role, content: out };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -230,11 +299,20 @@ export async function send(text) {
 
   controller = new AbortController();
   try {
-    const hist = chat.messages.slice(0, -1).filter((m) => !m.error).map(({ role, content }) => ({ role, content }));
+    let hist = chat.messages.slice(0, -1).filter((m) => !m.error).map(({ role, content }) => ({ role, content }));
+    const payload = { messages: hist, model: state.selectedModel, mode: modeOf(chat) };
+    if (modeOf(chat) === "code") {
+      const files = projectFiles(chat, Project.mergeFiles);
+      if (Object.keys(files).length) {
+        payload.messages = compactHistory(hist);
+        payload.files = files;
+        payload.active_file = ws.activePath();
+      }
+    }
     const res = await fetch(`${API}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: hist, model: state.selectedModel, mode: modeOf(chat) }),
+      body: JSON.stringify(payload),
       signal: controller.signal,
     });
     if (!res.ok) {
@@ -277,7 +355,15 @@ export async function send(text) {
     controller = null;
     if (!reply.content) { reply.content = "(Stopped)"; reply.error = true; }
     chat.updatedAt = Date.now();
-    saveChats();
+    if (modeOf(chat) === "code" && !reply.error) {
+      const hadFiles = Object.keys(chat.files ?? {}).length > 0;
+      const changed = ws.applyFromReply(chat, reply.content);
+      if (changed.length) {
+        toast(`CodyZen ${hadFiles ? "updated" : "created"} ${changed.length} file${changed.length === 1 ? "" : "s"}.`);
+        if (!ws.isOpen() && wide()) ws.open(chat);
+      }
+    }
+    if (!saveChats()) toast("Browser storage is full. Download your project as a ZIP, then delete old chats.");
     setBusy(false);
     const atBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 80;
     const top = els.messages.scrollTop;
@@ -364,6 +450,8 @@ export function initChat(opts = {}) {
   onChange = opts.onChange ?? onChange;
   nav = opts.navigate ?? nav;
   els = {
+    view: $("view-chat"), wsToggle: $("wsToggle"),
+    ask: $("askDialog"), askTitle: $("askTitle"), askInput: $("askInput"), toast: $("toast"),
     convos: $("convos"), convosTitle: $("convosTitle"), convosList: $("convosList"), convosToggle: $("convosToggle"),
     newChatBtn: $("newChatBtn"), chatTitle: $("chatTitle"), modeChip: $("modeChip"),
     messages: $("messages"), welcome: $("welcome"), welcomeIcon: $("welcomeIcon"),
@@ -396,6 +484,8 @@ export function initChat(opts = {}) {
   els.input.addEventListener("input", autoGrow);
 
   els.newChatBtn.onclick = () => { if (!controller) nav(`#/${mode}`); };
+  els.wsToggle.onclick = toggleWorkspace;
+  ws.initWorkspace({ openPreview, downloadZip, askText, toast, onFilesChanged: () => onChange() });
   els.convosToggle.onclick = () => els.convos.classList.toggle("open");
 
   els.modelBtn.onclick = (e) => { e.stopPropagation(); toggleModelMenu(els.modelMenu.hidden); };
@@ -426,9 +516,22 @@ export function initChat(opts = {}) {
       openPreview(block.querySelector("code").textContent, name);
       return;
     }
+    const openFileBtn = e.target.closest(".open-file");
+    if (openFileBtn && current()) {
+      const c = current();
+      // ফাইলটা workspace-এ না থাকলে (যেমন পুরনো উত্তর) এই ব্লক থেকেই বসানো
+      const f = projectFiles(c, Project.mergeFiles);
+      if (f[openFileBtn.dataset.path] === undefined) {
+        f[openFileBtn.dataset.path] = openFileBtn.closest(".code-block").querySelector("code").textContent;
+        saveChats();
+      }
+      ws.open(c, openFileBtn.dataset.path);
+      return;
+    }
     const card = e.target.closest(".project");
     const chat = current();
     if (!card || !chat) return;
+    if (e.target.closest(".proj-edit")) { ws.open(chat); return; }
     const files = Project.mergeFiles(chat.messages.slice(0, Number(card.dataset.index) + 1));
     if (e.target.closest(".proj-run")) {
       const html = Project.buildPreview(files);

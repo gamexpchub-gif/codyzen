@@ -175,5 +175,83 @@ export const CodyZenProject = (() => {
     return /^html?$/i.test(lang) || /\.html?$/i.test(path ?? "") || /^\s*(<!doctype html|<html)/i.test(code);
   }
 
-  return { parseFiles, mergeFiles, makeZip, buildPreview, findEntry, infoToFile, isRunnableHtml };
+  // --- ZIP পড়া (আপলোড করা প্রজেক্টের জন্য) ---------------------------------
+  const MAX_FILE = 1024 * 1024; // ১ MB-এর বড় ফাইল বাদ
+  const MAX_FILES = 500;
+
+  /** লেখা ফাইল কি না (binary হলে null) */
+  function decodeText(bytes) {
+    if (bytes.length > MAX_FILE) return null;
+    const head = bytes.subarray(0, 8000);
+    if (head.includes(0)) return null;
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return null; }
+  }
+
+  async function inflate(bytes) {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  /** ZIP থেকে লেখা-ফাইলগুলো: Map(path → text)। ছবি বা binary বাদ পড়ে। */
+  async function readZip(buffer) {
+    const u8 = new Uint8Array(buffer);
+    const dv = new DataView(buffer);
+    let eocd = -1;
+    for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) {
+      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error("This is not a valid ZIP file.");
+    const count = dv.getUint16(eocd + 10, true);
+    let p = dv.getUint32(eocd + 16, true);
+    const out = new Map();
+    const skipped = [];
+    const dec = new TextDecoder();
+    for (let n = 0; n < count && out.size < MAX_FILES; n++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      const method = dv.getUint16(p + 10, true);
+      const csize = dv.getUint32(p + 20, true);
+      const usize = dv.getUint32(p + 24, true);
+      const nlen = dv.getUint16(p + 28, true);
+      const elen = dv.getUint16(p + 30, true);
+      const clen = dv.getUint16(p + 32, true);
+      const local = dv.getUint32(p + 42, true);
+      const name = dec.decode(u8.subarray(p + 46, p + 46 + nlen));
+      p += 46 + nlen + elen + clen;
+      if (name.endsWith("/") || /(^|\/)(__MACOSX|\.git|node_modules)\//.test(name)) continue;
+      const path = cleanPath(name);
+      if (!path) continue;
+      if (usize > MAX_FILE || (method !== 0 && method !== 8)) { skipped.push(path); continue; }
+      const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+      const raw = u8.subarray(start, start + csize);
+      const bytes = method === 8 ? await inflate(raw) : raw;
+      const text = decodeText(bytes);
+      if (text === null) skipped.push(path); else out.set(path, text);
+    }
+    return { files: stripCommonRoot(out), skipped };
+  }
+
+  /** সব ফাইল একই ফোল্ডারের ভেতরে থাকলে সেই ফোল্ডারের নাম বাদ দেওয়া */
+  function stripCommonRoot(files) {
+    const paths = [...files.keys()];
+    if (!paths.length || !paths.every((p) => p.includes("/"))) return files;
+    const root = paths[0].split("/")[0];
+    if (!paths.every((p) => p.startsWith(`${root}/`))) return files;
+    return new Map([...files].map(([p, c]) => [p.slice(root.length + 1), c]));
+  }
+
+  /** একটা ফাইলের নাম অনুযায়ী রং (ট্রি-তে আইকনের জন্য) */
+  function fileColor(path) {
+    const e = path.split(".").pop().toLowerCase();
+    return {
+      html: "#f97316", htm: "#f97316", css: "#38bdf8", scss: "#ec4899", js: "#facc15", mjs: "#facc15", jsx: "#22d3ee",
+      ts: "#3b82f6", tsx: "#3b82f6", py: "#4ade80", json: "#fbbf24", md: "#a78bfa", java: "#f87171", kt: "#a855f7",
+      php: "#818cf8", sql: "#f472b6", rs: "#fb923c", go: "#22d3ee", dart: "#38bdf8", c: "#93c5fd", cpp: "#60a5fa",
+      yml: "#f87171", yaml: "#f87171", sh: "#4ade80", txt: "#9ca3af", svg: "#fb923c",
+    }[e] ?? "#9ca3af";
+  }
+
+  return {
+    parseFiles, mergeFiles, makeZip, buildPreview, findEntry, infoToFile, isRunnableHtml,
+    cleanPath, readZip, decodeText, stripCommonRoot, fileColor,
+  };
 })();

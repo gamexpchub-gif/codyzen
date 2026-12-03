@@ -4,7 +4,7 @@
 import { icon, glossyIcon } from "./icons.js";
 import { CodyZenProject as Project } from "./project.js";
 import {
-  API, state, saveChats, deleteChat, modeOf, esc, timeAgo, isToday, readPref, writePref, userName, MODEL_INFO,
+  API, state, saveChats, deleteChat, modeOf, esc, timeAgo, isToday, readPref, writePref, userName, MODEL_INFO, projectFiles,
 } from "./store.js";
 import * as chat from "./chat.js";
 
@@ -46,7 +46,7 @@ document.addEventListener("click", (e) => {
 const VIEWS = ["home", "chat", "projects", "history", "settings"];
 
 function route() {
-  const [, page = "home", sub] = (location.hash || "#/home").split("/");
+  const [, page = "home", sub, extra] = (location.hash || "#/home").split("/");
   const view = page === "code" ? "chat" : VIEWS.includes(page) ? page : "home";
 
   for (const v of VIEWS) $(`view-${v}`).hidden = v !== view;
@@ -56,7 +56,7 @@ function route() {
   document.body.dataset.view = view;
   closeNav();
 
-  if (view === "chat") chat.openChat(page, sub);
+  if (view === "chat") chat.openChat(page, sub, extra);
   else if (view === "home") renderHome();
   else if (view === "projects") renderProjects();
   else if (view === "history") renderHistory();
@@ -157,7 +157,8 @@ function chatIcon(c) {
   return hasFiles(c) ? ["folder", "amber"] : ["code", "blue"];
 }
 
-const hasFiles = (c) => c.messages.some((m) => m.role === "assistant" && Project.parseFiles(m.content).length);
+const filesOf = (c) => projectFiles(c, Project.mergeFiles);
+const hasFiles = (c) => Object.keys(filesOf(c)).length > 0;
 
 function renderActivity() {
   const list = $("activityList");
@@ -230,7 +231,7 @@ function renderProjects() {
     return;
   }
   grid.innerHTML = projects.map((c) => {
-    const files = Project.mergeFiles(c.messages);
+    const files = new Map(Object.entries(filesOf(c)));
     const chips = [...files.keys()].slice(0, 4).map((f) => `<span class="chip">${esc(f)}</span>`).join("");
     const more = files.size > 4 ? `<span class="chip muted">+${files.size - 4}</span>` : "";
     const canRun = !!Project.findEntry(files);
@@ -238,7 +239,7 @@ function renderProjects() {
       <header>${glossyIcon("folder", "#fcd34d", "#f59e0b", 34)}<div><b>${esc(c.title)}</b><small>${files.size} files · ${timeAgo(c.updatedAt)}</small></div></header>
       <div class="chips">${chips}${more}</div>
       <div class="btns">
-        <a class="btn btn-sm" href="#/code/${esc(c.id)}" data-link>${icon("code", 15)}Open</a>
+        <a class="btn btn-sm" href="#/code/${esc(c.id)}/editor" data-link>${icon("editor", 15)}Open</a>
         ${canRun ? `<button type="button" class="btn btn-sm btn-primary" data-act="run">${icon("play", 13)}Run</button>` : ""}
         <button type="button" class="btn btn-sm" data-act="zip">${icon("download", 15)}ZIP</button>
       </div></article>`;
@@ -250,7 +251,7 @@ $("projectGrid").addEventListener("click", (e) => {
   if (!btn) return;
   const c = state.chats.find((x) => x.id === btn.closest(".proj").dataset.id);
   if (!c) return;
-  const files = Project.mergeFiles(c.messages);
+  const files = new Map(Object.entries(filesOf(c)));
   if (btn.dataset.act === "run") chat.openPreview(Project.buildPreview(files), c.title);
   else chat.downloadZip(files, c.title);
 });
