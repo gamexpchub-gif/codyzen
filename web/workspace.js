@@ -405,9 +405,21 @@ async function runSelected() {
     if (html) hooks.openPreview(html, chat.title);
     return;
   }
+  await execute(t, els.termStdin.value);
+}
+
+/**
+ * একটা কমান্ড sandbox-এ চালানো; টার্মিনালে দেখায় আর ফল ফেরত দেয়:
+ * { command, ok, exit, output, note, stopped, error }
+ */
+async function execute(t, stdin = "") {
   toggleTerminal(true);
   await refreshRunStatus();
-  if (runStatus?.status !== "ok") { out(`${runStatus?.detail ?? "Running code is not available."}\n`, "err"); return; }
+  if (runStatus?.status !== "ok") {
+    const error = runStatus?.detail ?? "Running code is not available.";
+    out(`${error}\n`, "err");
+    return { command: t.command, ok: false, error };
+  }
   clearTimeout(saveTimer);
   persist();
   els.termFix.hidden = true;
@@ -418,11 +430,13 @@ async function runSelected() {
   const started = Date.now();
   let output = "";
   let end = null;
+  let stopped = false;
+  let error = null;
   try {
     const res = await fetch(`${API}/api/run`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ language: t.language, command: t.command, files: files(), stdin: els.termStdin.value }),
+      body: JSON.stringify({ language: t.language, command: t.command, files: files(), stdin }),
       signal: runController.signal,
     });
     if (!res.ok) {
@@ -448,22 +462,43 @@ async function runSelected() {
       }
     }
   } catch (err) {
-    if (err.name === "AbortError") out("\n■ Stopped.\n", "meta");
-    else out(`\n${err.message}\n`, "err");
+    if (err.name === "AbortError") { stopped = true; out("\n■ Stopped.\n", "meta"); }
+    else { error = err.message; out(`\n${err.message}\n`, "err"); }
   } finally {
     runController = null;
     renderRunControls();
   }
-  if (!end) return;
+  if (!end) return { command: t.command, ok: false, output, stopped, error: error ?? (stopped ? null : "No result") };
   const secs = ((end.duration_ms ?? Date.now() - started) / 1000).toFixed(1);
-  let msg;
-  if (end.timed_out) msg = `⏱ Stopped: took longer than ${runStatus?.limits?.timeout ?? 20}s.`;
-  else if (end.truncated) msg = "✂ Stopped: the output was too long.";
-  else if (end.killed) msg = `⚠ Stopped: ran out of memory (limit ${runStatus?.limits?.memory ?? "512m"}).`;
-  else msg = `${end.exit === 0 ? "✓" : "✗"} Exited with code ${end.exit} in ${secs}s.`;
-  out(`\n${msg}\n`, end.exit === 0 && !end.timed_out ? "ok" : "meta");
-  lastRun = { command: t.command, exit: end.exit, output, note: msg };
-  els.termFix.hidden = end.exit === 0 && !end.timed_out && !end.truncated;
+  let note;
+  if (end.timed_out) note = `⏱ Stopped: took longer than ${runStatus?.limits?.timeout ?? 20}s.`;
+  else if (end.truncated) note = "✂ Stopped: the output was too long.";
+  else if (end.killed) note = `⚠ Stopped: ran out of memory (limit ${runStatus?.limits?.memory ?? "512m"}).`;
+  else note = `${end.exit === 0 ? "✓" : "✗"} Exited with code ${end.exit} in ${secs}s.`;
+  const ok = end.exit === 0 && !end.timed_out && !end.truncated;
+  out(`\n${note}\n`, ok ? "ok" : "meta");
+  lastRun = { command: t.command, exit: end.exit, output, note };
+  els.termFix.hidden = ok || !!hooks.agentBusy?.();
+  return { command: t.command, ok, exit: end.exit, output, note, secs };
+}
+
+// --- Agent-এর জন্য ---------------------------------------------------------
+/** কী চালিয়ে কাজ যাচাই হবে: test থাকলে test, নইলে বেছে রাখা বা প্রথম কমান্ড */
+export function agentTarget() {
+  if (!chat) return null;
+  const list = targets();
+  return list.find((t) => /pytest|npm test/.test(t.command)) ?? selectedTarget() ?? list[0] ?? null;
+}
+
+export async function runAgentCheck(target) {
+  return execute(target, els.termStdin.value);
+}
+
+export function stopRun() { runController?.abort(); }
+
+export async function sandboxReady() {
+  await refreshRunStatus(true);
+  return runStatus?.status === "ok";
 }
 
 function fixWithCodyZen() {

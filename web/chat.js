@@ -5,7 +5,7 @@ import { CodyZenProject as Project } from "./project.js";
 import { icon } from "./icons.js";
 import * as ws from "./workspace.js";
 import {
-  API, state, saveChats, newChat, deleteChat, findChat, modeOf, esc, timeAgo, writePref, MODEL_INFO, projectFiles,
+  API, state, saveChats, newChat, deleteChat, findChat, modeOf, esc, timeAgo, readPref, writePref, MODEL_INFO, projectFiles,
 } from "./store.js";
 
 const MODES = {
@@ -117,9 +117,9 @@ function renderConvos() {
     row.innerHTML =
       `<button type="button" class="open"><span class="t">${esc(c.title)}</span><span class="s">${timeAgo(c.updatedAt)}</span></button>` +
       `<button type="button" class="del" aria-label="Delete">${icon("trash", 15)}</button>`;
-    row.querySelector(".open").onclick = () => { if (!controller) nav(`#/${mode}/${c.id}`); };
+    row.querySelector(".open").onclick = () => { if (!controller && !agentRunning) nav(`#/${mode}/${c.id}`); };
     row.querySelector(".del").onclick = () => {
-      if (controller && c.id === currentId) return;
+      if ((controller || agentRunning) && c.id === currentId) return;
       deleteChat(c.id);
       if (c.id === currentId) nav(`#/${mode}`);
       else renderConvos();
@@ -150,7 +150,33 @@ function projectCardHTML(chat, index) {
   );
 }
 
+/** Agent-এর ধাপ: কোড চালানোর ফল (✓/✗) আর আউটপুট */
+function agentStepEl(m) {
+  const row = document.createElement("div");
+  row.className = "msg agent";
+  const r = m.run ?? {};
+  const cls = r.ok ? "ok" : "bad";
+  const status = r.ok ? `Passed${r.secs ? ` in ${r.secs}s` : ""}` : r.error ? esc(r.error) : esc(r.note?.replace(/^[✗⏱✂⚠]\s*/, "") ?? "Failed");
+  row.innerHTML = `<div class="agent-step ${cls}">
+    <div class="as-head"><span class="as-ic">${icon(r.ok ? "check" : "x", 15)}</span>
+      <span class="as-t"><b>Agent ran</b> <code>${esc(r.command ?? "")}</code></span>
+      <span class="as-s">${status}</span></div>
+    ${r.output ? `<details${r.ok ? "" : " open"}><summary>Output</summary><pre>${esc(r.output.slice(-3000))}</pre></details>` : ""}
+  </div>`;
+  return row;
+}
+
+/** Agent-এর ছোট নোট (শুরু, শেষ, থামা) — AI-কে পাঠানো হয় না */
+function noteEl(m) {
+  const row = document.createElement("div");
+  row.className = `msg note ${m.kind ?? ""}`;
+  row.innerHTML = `<div class="agent-note">${icon(m.kind === "done" ? "check" : m.kind === "stop" ? "stop" : "bolt", 14)}<span>${esc(m.content)}</span></div>`;
+  return row;
+}
+
 function messageEl(m, index, chat) {
+  if (m.role === "note") return noteEl(m);
+  if (m.run) return agentStepEl(m);
   const row = document.createElement("div");
   row.className = `msg ${m.role === "user" ? "user" : "bot"}${m.error ? " error" : ""}`;
   const bubble = document.createElement("div");
@@ -176,7 +202,7 @@ function renderWelcome() {
     const b = document.createElement("button");
     b.type = "button";
     b.innerHTML = `<b>${esc(label)}</b><span>${esc(prompt)}</span>`;
-    b.onclick = () => send(prompt);
+    b.onclick = () => submitText(prompt);
     els.suggestions.append(b);
   }
 }
@@ -200,7 +226,7 @@ const hasProjectFiles = (c) => Object.keys(projectFiles(c, Project.mergeFiles)).
 
 /** router থেকে ডাকা হয়: #/chat, #/code, #/chat/<id>, #/code/<id>/editor */
 export function openChat(nextMode, chatId, extra) {
-  if (controller) return;
+  if (controller || agentRunning) return;
   mode = nextMode === "code" ? "code" : "chat";
   const chat = chatId ? findChat(chatId) : null;
   currentId = chat && modeOf(chat) === mode ? chat.id : null;
@@ -209,6 +235,7 @@ export function openChat(nextMode, chatId, extra) {
   renderModelPicker();
   els.convos.classList.remove("open");
   els.wsToggle.hidden = mode !== "code";
+  renderAgentToggle();
   const cur = current();
   // Code মোডে: ফাইল থাকলে বড় স্ক্রিনে editor নিজে খুলে যায়
   if (mode === "code" && cur && (extra === "editor" || (wide() && hasProjectFiles(cur)))) ws.open(cur);
@@ -218,7 +245,10 @@ export function openChat(nextMode, chatId, extra) {
 
 /** Editor বোতাম: workspace খোলা/বন্ধ (প্রজেক্ট না থাকলে নতুন একটা বানিয়ে) */
 function toggleWorkspace() {
-  if (controller) return;
+  if (controller || agentRunning) {
+    if (!wide() && ws.isOpen()) ws.setPane(els.view.classList.contains("ws-pane-chat") ? "editor" : "chat");
+    return;
+  }
   if (ws.isOpen() && (wide() || els.view.classList.contains("ws-pane-editor"))) { ws.close(); return; }
   let chat = current();
   if (!chat) {
@@ -277,9 +307,15 @@ function compactHistory(messages) {
 // ---------------------------------------------------------------------------
 // পাঠানো আর উত্তর নেওয়া (streaming)
 // ---------------------------------------------------------------------------
-export async function send(text) {
+/**
+ * একটা মেসেজ পাঠিয়ে উত্তর নেওয়া।
+ * opts.agent  — Agent চলছে (সার্ভারকে জানানো হয়)
+ * opts.run    — এই মেসেজটা Agent-এর চালানোর ফল (চ্যাটে ধাপ-কার্ড হিসেবে দেখায়)
+ * ফেরত দেয়: { ok, changed, stopped }
+ */
+export async function send(text, opts = {}) {
   text = text.trim();
-  if (!text || controller) return;
+  if (!text || controller) return { ok: false };
 
   let chat = current();
   if (!chat) {
@@ -287,7 +323,9 @@ export async function send(text) {
     currentId = chat.id;
     history.replaceState(null, "", `#/${mode}/${chat.id}`);
   }
-  chat.messages.push({ role: "user", content: text, ts: Date.now() });
+  const userMsg = { role: "user", content: text, ts: Date.now() };
+  if (opts.run) { userMsg.agent = true; userMsg.run = opts.run; }
+  chat.messages.push(userMsg);
   const reply = { role: "assistant", content: "", ts: Date.now() };
   chat.messages.push(reply);
   chat.updatedAt = Date.now();
@@ -295,12 +333,17 @@ export async function send(text) {
 
   const bubble = els.messages.lastElementChild.querySelector(".bubble");
   bubble.classList.add("cursor");
-  setBusy(true);
-
   controller = new AbortController();
+  setBusy();
   try {
-    let hist = chat.messages.slice(0, -1).filter((m) => !m.error).map(({ role, content }) => ({ role, content }));
+    const hist = chat.messages.slice(0, -1)
+      .filter((m) => !m.error && (m.role === "user" || m.role === "assistant"))
+      .map(({ role, content }) => ({ role, content }));
     const payload = { messages: hist, model: state.selectedModel, mode: modeOf(chat) };
+    if (opts.agent) {
+      payload.agent = true;
+      payload.agent_command = ws.agentTarget()?.command ?? null;
+    }
     if (modeOf(chat) === "code") {
       const files = projectFiles(chat, Project.mergeFiles);
       if (Object.keys(files).length) {
@@ -353,18 +396,21 @@ export async function send(text) {
     }
   } finally {
     controller = null;
+    const stopped = !reply.content;
     if (!reply.content) { reply.content = "(Stopped)"; reply.error = true; }
     chat.updatedAt = Date.now();
+    let changed = [];
     if (modeOf(chat) === "code" && !reply.error) {
       const hadFiles = Object.keys(chat.files ?? {}).length > 0;
-      const changed = ws.applyFromReply(chat, reply.content);
+      changed = ws.applyFromReply(chat, reply.content);
       if (changed.length) {
-        toast(`CodyZen ${hadFiles ? "updated" : "created"} ${changed.length} file${changed.length === 1 ? "" : "s"}.`);
+        if (!agentRunning) toast(`CodyZen ${hadFiles ? "updated" : "created"} ${changed.length} file${changed.length === 1 ? "" : "s"}.`);
         if (!ws.isOpen() && wide()) ws.open(chat);
       }
     }
+    sendResult = { ok: !reply.error, changed, stopped };
     if (!saveChats()) toast("Browser storage is full. Download your project as a ZIP, then delete old chats.");
-    setBusy(false);
+    setBusy();
     const atBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 80;
     const top = els.messages.scrollTop;
     renderConvos();
@@ -372,9 +418,12 @@ export async function send(text) {
     if (!atBottom) els.messages.scrollTop = top;
     onChange();
   }
+  return sendResult;
 }
+let sendResult = { ok: false };
 
-function setBusy(busy) {
+function setBusy() {
+  const busy = !!controller || agentRunning;
   els.send.classList.toggle("stop", busy);
   els.send.innerHTML = icon(busy ? "stop" : "send", 18);
   els.send.setAttribute("aria-label", busy ? "Stop" : "Send");
@@ -382,7 +431,131 @@ function setBusy(busy) {
 }
 
 function updateSendState() {
-  els.send.disabled = !controller && !els.input.value.trim();
+  els.send.disabled = !controller && !agentRunning && !els.input.value.trim();
+}
+
+// ---------------------------------------------------------------------------
+// Agent: কোড লেখা → sandbox-এ চালানো → error হলে নিজেই ঠিক করা, পাস না হওয়া পর্যন্ত
+// ---------------------------------------------------------------------------
+const AGENT_MAX_FIXES = 4;
+let agentRunning = false;
+let agentStop = false;
+let agentEnabled = readPref("agent") === "1";
+
+export const agentBusy = () => agentRunning;
+
+function addStep(chat, message) {
+  chat.messages.push({ ts: Date.now(), ...message });
+  chat.updatedAt = Date.now();
+  saveChats();
+  renderMessages();
+}
+
+function runRecord(r) {
+  return { command: r.command, ok: !!r.ok, exit: r.exit, note: r.note, secs: r.secs, error: r.error, output: (r.output ?? "").slice(-4000) };
+}
+
+function fixPrompt(r) {
+  const tail = (r.output ?? "").length > 4000 ? `…\n${r.output.slice(-4000)}` : r.output ?? "";
+  return `I ran \`${r.command}\` and it failed. ${r.note ?? ""}\n\nOutput:\n\`\`\`text\n${tail.trim() || "(no output)"}\n\`\`\`\n\n` +
+    "Find the root cause and send the complete fixed files. Do not change a test unless the test itself is wrong.";
+}
+
+async function runAgent(task) {
+  if (agentRunning || controller) return;
+  // শুরুতেই ব্যস্ত দেখানো, যাতে sandbox যাচাইয়ের সময় আবার পাঠানো না যায়
+  agentRunning = true;
+  agentStop = false;
+  setBusy();
+  renderAgentToggle();
+  if (!(await ws.sandboxReady())) {
+    agentRunning = false;
+    setBusy();
+    renderAgentToggle();
+    toast("The agent needs the code sandbox, which is not set up on this server. Sending as a normal message.");
+    send(task);
+    return;
+  }
+  if (agentStop) {
+    agentRunning = false;
+    setBusy();
+    renderAgentToggle();
+    return;
+  }
+  try {
+    let r = await send(task, { agent: true });
+    let fixes = 0;
+    while (true) {
+      const chat = current();
+      if (!chat || agentStop) { if (chat) addStep(chat, { role: "note", kind: "stop", content: "Agent stopped." }); break; }
+      if (!r.ok) { addStep(chat, { role: "note", kind: "stop", content: "Agent stopped: CodyZen could not answer." }); break; }
+      if (!ws.isOpen()) { ws.open(chat); if (!wide()) ws.setPane("chat"); }
+      const target = ws.agentTarget();
+      if (!target) {
+        addStep(chat, { role: "note", kind: "stop", content: "Nothing to run yet, so the agent stopped here. Web pages can be checked with Preview; ask for a test to let the agent verify the code." });
+        break;
+      }
+      chat.runTarget = target.id; // টার্মিনালেও একই কমান্ড বেছে রাখা
+      let result = await ws.runAgentCheck(target);
+      // মিনিটের সীমা ভরে গেলে: একটু অপেক্ষা করে আবার চেষ্টা
+      for (let wait = 0; wait < 3 && !agentStop && /too many runs/i.test(result.error ?? ""); wait++) {
+        toast("Run limit reached. The agent will try again in 20 seconds.");
+        for (let t = 0; t < 40 && !agentStop; t++) await new Promise((res) => setTimeout(res, 500));
+        if (!agentStop) result = await ws.runAgentCheck(target);
+      }
+      if (agentStop || result.stopped) { addStep(chat, { role: "note", kind: "stop", content: "Agent stopped." }); break; }
+      if (result.error && !result.output) {
+        addStep(chat, { role: "note", kind: "stop", content: `Agent stopped: the code could not be run (${result.error}).` });
+        break;
+      }
+      if (result.ok) {
+        addStep(chat, { role: "step", run: runRecord(result), content: "" });
+        addStep(chat, {
+          role: "note", kind: "done",
+          content: fixes === 0 ? "Done: it works on the first try." : `Done: fixed and passing after ${fixes} ${fixes === 1 ? "fix" : "fixes"}.`,
+        });
+        toast("✓ Agent finished: the code runs.");
+        break;
+      }
+      if (fixes >= AGENT_MAX_FIXES) {
+        addStep(chat, { role: "step", run: runRecord(result), content: "" });
+        addStep(chat, { role: "note", kind: "stop", content: `Stopped after ${AGENT_MAX_FIXES} fixes. The last error is above. Try a stronger model (Flow or Summit), edit the code, or describe another approach.` });
+        break;
+      }
+      fixes++;
+      // ব্যর্থতার ফল AI-কে পাঠানো (চ্যাটে ধাপ-কার্ড হিসেবে দেখায়)
+      r = await send(fixPrompt(result), { agent: true, run: runRecord(result) });
+    }
+  } finally {
+    agentRunning = false;
+    setBusy();
+    renderAgentToggle();
+    onChange();
+  }
+}
+
+function stopAll() {
+  agentStop = true;
+  controller?.abort();
+  ws.stopRun();
+}
+
+function renderAgentToggle() {
+  const code = mode === "code";
+  els.agentToggle.hidden = !code;
+  els.agentToggle.setAttribute("aria-pressed", String(agentEnabled));
+  els.agentToggle.classList.toggle("on", agentEnabled);
+  els.agentToggle.disabled = agentRunning;
+  els.hint.textContent = code && agentEnabled
+    ? `Agent: CodyZen writes the code, runs it in the sandbox and fixes errors by itself (up to ${AGENT_MAX_FIXES} fixes). Works best with Flow or Summit.`
+    : "CodyZen can make mistakes. Check important code before you use it.";
+}
+
+/** লেখা জমা দেওয়া: Code মোডে Agent চালু থাকলে Agent, নইলে সাধারণ মেসেজ */
+function submitText(text) {
+  if (!text.trim()) return;
+  if (mode === "code" && agentEnabled) runAgent(text.trim());
+  else send(text);
 }
 
 // ---------------------------------------------------------------------------
@@ -450,7 +623,7 @@ export function initChat(opts = {}) {
   onChange = opts.onChange ?? onChange;
   nav = opts.navigate ?? nav;
   els = {
-    view: $("view-chat"), wsToggle: $("wsToggle"),
+    view: $("view-chat"), wsToggle: $("wsToggle"), agentToggle: $("agentToggle"), hint: $("composerHint"),
     ask: $("askDialog"), askTitle: $("askTitle"), askInput: $("askInput"), toast: $("toast"),
     convos: $("convos"), convosTitle: $("convosTitle"), convosList: $("convosList"), convosToggle: $("convosToggle"),
     newChatBtn: $("newChatBtn"), chatTitle: $("chatTitle"), modeChip: $("modeChip"),
@@ -464,12 +637,18 @@ export function initChat(opts = {}) {
 
   els.composer.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (controller) { controller.abort(); return; }
+    if (controller || agentRunning) { stopAll(); return; }
     const text = els.input.value;
     els.input.value = "";
     autoGrow();
-    send(text);
+    submitText(text);
   });
+  els.agentToggle.onclick = () => {
+    agentEnabled = !agentEnabled;
+    writePref("agent", agentEnabled ? "1" : "0");
+    renderAgentToggle();
+    if (agentEnabled) ws.sandboxReady().then((ok) => { if (!ok) toast("Agent needs the code sandbox, which is not available on this server right now."); });
+  };
   els.input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -483,11 +662,12 @@ export function initChat(opts = {}) {
   };
   els.input.addEventListener("input", autoGrow);
 
-  els.newChatBtn.onclick = () => { if (!controller) nav(`#/${mode}`); };
+  els.newChatBtn.onclick = () => { if (!controller && !agentRunning) nav(`#/${mode}`); };
   els.wsToggle.onclick = toggleWorkspace;
   ws.initWorkspace({
     openPreview, downloadZip, askText, toast,
     onFilesChanged: () => onChange(),
+    agentBusy: () => agentRunning,
     // টার্মিনালের "Fix with CodyZen": error সহ প্রশ্ন চ্যাটে পাঠানো
     ask: (text) => {
       if (controller) { toast("Wait for the current answer to finish."); return; }
@@ -550,5 +730,6 @@ export function initChat(opts = {}) {
     }
   });
 
-  setBusy(false);
+  setBusy();
+  renderAgentToggle();
 }

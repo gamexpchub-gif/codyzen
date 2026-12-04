@@ -176,10 +176,11 @@
           </div>
 
           <form class="composer" id="composer">
+            <button class="agent-toggle" id="agentToggle" type="button" aria-pressed="false" title="Agent: write, run and fix by itself" hidden><span data-icon="bolt" data-size="15"></span><span>Agent</span></button>
             <textarea id="input" rows="1" placeholder="Message CodyZen…" aria-label="Message"></textarea>
             <button class="send" id="sendBtn" type="submit" aria-label="Send"></button>
           </form>
-          <p class="hint">CodyZen can make mistakes. Check important code before you use it.</p>
+          <p class="hint" id="composerHint">CodyZen can make mistakes. Check important code before you use it.</p>
         </div>
 
         <!-- Code মোডের workspace: ফাইল ট্রি + ট্যাব + editor -->

@@ -25,7 +25,7 @@ CodyZen AI — সার্ভার
   RATE_LIMIT_PER_MIN  একজন মিনিটে কয়টা প্রশ্ন করতে পারবে (ডিফল্ট: 20)
   RUNNER_URL          কোড চালানোর sandbox (Runner) কোথায় — না দিলে কোড চালানো বন্ধ
   RUNNER_TOKEN        Runner-এর token (Runner-এ দেওয়া থাকলে)
-  RUN_RATE_PER_MIN    একজন মিনিটে কয়বার কোড চালাতে পারবে (ডিফল্ট: 10)
+  RUN_RATE_PER_MIN    একজন মিনিটে কয়বার কোড চালাতে পারবে (ডিফল্ট: 30; Agent একটা কাজে ৫ বার পর্যন্ত চালায়)
   WEB_DIR             website ফাইলের ফোল্ডার  (ডিফল্ট: ../web)
 """
 
@@ -58,7 +58,7 @@ PLANS_ENABLED = os.getenv("PLANS_ENABLED", "0") in ("1", "true", "yes")
 NUM_CTX = int(os.getenv("NUM_CTX", "8192"))
 RUNNER_URL = os.getenv("RUNNER_URL", "").rstrip("/")
 RUNNER_TOKEN = os.getenv("RUNNER_TOKEN", "")
-RUN_RATE_PER_MIN = int(os.getenv("RUN_RATE_PER_MIN", "10"))
+RUN_RATE_PER_MIN = int(os.getenv("RUN_RATE_PER_MIN", "30"))
 WEB_DIR = Path(os.getenv("WEB_DIR", Path(__file__).resolve().parent.parent / "web"))
 
 # মডেল একবারে কতটা কথা মনে রাখবে (পুরনো কথা এর বেশি হলে কেটে দেওয়া হয়)
@@ -166,6 +166,25 @@ _EXT_LANG = {
     "php": "php", "sql": "sql", "rs": "rust", "go": "go", "dart": "dart", "c": "c", "cpp": "cpp", "cs": "csharp",
     "sh": "bash", "yml": "yaml", "yaml": "yaml", "xml": "xml", "vue": "vue", "svelte": "svelte",
 }
+
+
+def agent_instructions(command: str | None) -> str:
+    """Agent চলার সময় মডেলকে বাড়তি নিয়ম"""
+    check = (
+        f"`{command}`" if command
+        else "the project's tests (pytest or npm test) or, if there are none, its main file"
+    )
+    return f"""
+
+## Agent mode
+You are working as an autonomous coding agent. After each of your replies, CodyZen saves your files,
+runs {check} in the sandbox, and sends you the output. This repeats until the run succeeds.
+- Always send complete files in fenced blocks with filename=. Never send partial files or diffs.
+- When starting a new program, also add a small, fast test (test_*.py for pytest, or a *.test.js with jest
+  plus a package.json "test" script) so your work can be checked automatically.
+- When a run fails, find the root cause from the output and fix the code. Change a test only if the test itself is wrong.
+- Keep explanations very short (one to three sentences) and spend your effort on the fix.
+- Remember the sandbox has no internet and only the preinstalled packages."""
 
 
 def project_context(files: dict[str, str], active: str | None) -> str:
@@ -285,6 +304,8 @@ class ChatRequest(BaseModel):
     mode: Mode = "chat"       # chat অথবা code
     files: dict[str, str] | None = None  # Code মোড: প্রজেক্টের এখনকার ফাইল { path: content }
     active_file: str | None = None       # editor-এ এখন যে ফাইল খোলা
+    agent: bool = False                  # Code মোড: Agent চলছে (লেখা → চালানো → ঠিক করা)
+    agent_command: str | None = Field(default=None, max_length=2000)  # Agent কোন কমান্ড দিয়ে যাচাই করবে
 
 
 # ---------------------------------------------------------------------------
@@ -294,13 +315,13 @@ _hits: dict[str, deque] = defaultdict(deque)
 _run_hits: dict[str, deque] = defaultdict(deque)
 
 
-def check_rate_limit(ip: str, hits: dict[str, deque] = _hits, limit: int | None = None):
+def check_rate_limit(ip: str, hits: dict[str, deque] = _hits, limit: int | None = None, what: str = "messages"):
     now = time.monotonic()
     q = hits[ip]
     while q and now - q[0] > 60:
         q.popleft()
     if len(q) >= (limit or RATE_LIMIT_PER_MIN):
-        raise HTTPException(429, "Too many messages. Please wait a minute and try again.")
+        raise HTTPException(429, f"Too many {what}. Please wait a minute and try again.")
     q.append(now)
 
 
@@ -384,6 +405,8 @@ async def chat(req: ChatRequest, request: Request):
         raise HTTPException(503, f"{model.name}: {detail}")
 
     prompt = system_prompt(model, req.mode)
+    if req.mode == "code" and req.agent:
+        prompt += agent_instructions(req.agent_command)
     if req.mode == "code" and req.files:
         if len(req.files) > MAX_FILES or sum(len(p) + len(c) for p, c in req.files.items()) > MAX_FILES_TOTAL_CHARS:
             raise HTTPException(413, "This project is too big to send. Remove some large files and try again.")
@@ -473,7 +496,7 @@ async def run_code(req: RunRequest, request: Request):
     """
     if not RUNNER_URL:
         raise HTTPException(503, "Running code is not set up on this server.")
-    check_rate_limit(client_ip(request), _run_hits, RUN_RATE_PER_MIN)
+    check_rate_limit(client_ip(request), _run_hits, RUN_RATE_PER_MIN, "runs")
     if len(req.files) > MAX_FILES or sum(len(p) + len(c) for p, c in req.files.items()) > MAX_FILES_TOTAL_CHARS:
         raise HTTPException(413, "This project is too big to run. Remove some large files and try again.")
 

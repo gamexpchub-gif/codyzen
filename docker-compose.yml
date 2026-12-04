@@ -30,7 +30,7 @@ services:
       - RATE_LIMIT_PER_MIN=${RATE_LIMIT_PER_MIN:-20}
       - PLANS_ENABLED=${PLANS_ENABLED:-0}
       - RUNNER_URL=http://runner:8001
-      - RUN_RATE_PER_MIN=${RUN_RATE_PER_MIN:-10}
+      - RUN_RATE_PER_MIN=${RUN_RATE_PER_MIN:-30}
       - NUM_CTX=${NUM_CTX:-8192}
 
   # ⚠️ runner-এর কাছে Docker socket থাকে (মানে সার্ভারের ওপর পুরো নিয়ন্ত্রণ)।
