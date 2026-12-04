@@ -1,2 +1,204 @@
-# codyzen
-codyzen ai codeing &amp; chat 
+# CodyZen AI
+
+নিজের সার্ভারে চলা coding আর chat AI। এতে website আর Android অ্যাপ (APK) দুটোই আছে, আর কোনো বাইরের AI API ব্যবহার হয় না।
+
+## প্রজেক্টের গঠন
+
+| ফোল্ডার | কী আছে |
+|---|---|
+| `server/` | CodyZen API (FastAPI)। প্রশ্ন নিয়ে নিজের মডেলের কাছে পাঠায়, উত্তর একটু একটু করে (streaming) ফেরত দেয়, আর website দেখায় |
+| `runner/` | Code মোডের **Run**: প্রতিবার আলাদা, ইন্টারনেট-ছাড়া Docker কন্টেইনারে Python বা Node কোড চালায় (sandbox) |
+| `web/` | Website: চ্যাট, কোড ব্লকে কপি বাটন, পুরনো চ্যাট সেভ থাকে, মোবাইলেও চলে |
+| `app/` | Android অ্যাপ (Flutter) |
+| `deploy/` | HTTPS-এর জন্য Caddy সেটিং |
+| `training/` | শূন্য থেকে লেখা Mini GPT, নিজের মডেল ট্রেন করা শেখার জন্য |
+| `docker-compose.yml` | VPS-এ এক কমান্ডে সব চালু করার ফাইল |
+
+## কীভাবে কাজ করে
+
+```
+Website / Android অ্যাপ  →  Caddy (HTTPS)  →  CodyZen server  →  Ollama (মডেল)
+```
+
+## দুই মোড
+
+| মোড | কিসের জন্য |
+|---|---|
+| **💬 Chat** | গল্প, পড়াশোনা, কোডিং শেখা। ছোট গেম বানালে "▶ চালাও" চাপলেই খেলা যায় |
+| **&lt;/&gt; Code** | **⚡ Agent** চালু করলে CodyZen কোড লিখে sandbox-এ চালায়, fail করলে নিজেই ঠিক করে, পাস না হওয়া পর্যন্ত। পুরো প্রজেক্ট বানানো: প্ল্যান, সব ফাইল, README। পাশে VS Code-এর মতো **editor** থাকে: ফাইল ট্রি, ট্যাব, নিজে edit করা, ফাইল/ফোল্ডার/ZIP আপলোড। AI আপনার edit দেখে পরের কাজ করে। ZIP ডাউনলোড করা যায়, আর web প্রজেক্ট সাথে সাথে চালিয়ে দেখা যায় |
+
+সামনে কী কী আসছে আর কত দিন লাগবে, তার পুরো রোডম্যাপ আছে **[docs/roadmap.md](docs/roadmap.md)**-এ।
+
+## CodyZen মডেল পরিবার
+
+| মডেল | কাজ |
+|---|---|
+| **CodyZen Summit** | সবচেয়ে শক্তিশালী, কঠিন কোড আর গভীর চিন্তার জন্য |
+| **CodyZen Flow** | রোজকার কোডিংয়ের জন্য সেরা |
+| **CodyZen Spark** | সবচেয়ে দ্রুত |
+
+**এখন তিনটা মডেলই সবার জন্য ফ্রি।** পেমেন্ট আর প্ল্যান পরে আসবে।
+
+Website আর অ্যাপের ওপরের মেনু থেকে মডেল বেছে নেওয়া যায়। এখন ভেতরে চলছে open-source **Qwen2.5-Coder** (Apache-2.0), পুরোপুরি আপনার নিজের সার্ভারে। প্ল্যান, দাম আর কোন মডেল কত দিনে তৈরি হবে, তার পুরো হিসাব আছে **[docs/models-and-plans.md](docs/models-and-plans.md)**-এ।
+
+---
+
+## ১. VPS-এ চালু করা
+
+### কেমন VPS লাগবে
+
+| `.env`-এ চালু মডেল (`CODYZEN_ENABLED`) | কী লাগবে |
+|---|---|
+| `spark` | কমপক্ষে ৪ GB RAM, CPU-তেই চলে |
+| `spark,flow` | কমপক্ষে ১৬ GB RAM |
+| `spark,flow,summit` | GPU সার্ভার, ২৪ GB+ VRAM |
+
+যেকোনো Ubuntu VPS চলবে, যেমন Hetzner, DigitalOcean, Contabo বা Vultr।
+
+### ধাপগুলো
+
+১. VPS-এ Docker install করুন:
+
+```bash
+curl -fsSL https://get.docker.com | sh
+```
+
+২. কোড নামান:
+
+```bash
+git clone https://github.com/gamexpchub-gif/codyzen.git
+```
+
+```bash
+cd codyzen
+```
+
+৩. সেটিং ফাইল বানান, তারপর `.env` খুলে নিজের ডোমেইন বসান:
+
+```bash
+cp .env.example .env
+```
+
+```bash
+nano .env
+```
+
+৪. চালু করুন:
+
+```bash
+docker compose up -d --build
+```
+
+প্রথমবার মডেল নিজে নিজে ডাউনলোড হবে, কয়েক মিনিট লাগবে। website-এর মডেল মেনুতে কত % হলো দেখা যাবে। লগ দেখতে:
+
+```bash
+docker compose logs -f server
+```
+
+৫. ব্রাউজারে আপনার ডোমেইন (অথবা `http://VPS-এর-IP`) খুলুন। বাঁদিকের নিচে সবুজ বিন্দু দেখালে CodyZen প্রস্তুত।
+
+**ডোমেইন থাকলে:** DNS-এ একটা `A` record দিয়ে ডোমেইনটা VPS-এর IP-তে পয়েন্ট করুন। Caddy নিজেই ফ্রি HTTPS সার্টিফিকেট নিয়ে নেবে।
+
+### কোড চালানো (sandbox) — জরুরি তথ্য
+
+Code মোডের **Run** বোতাম আর টার্মিনাল `runner` সার্ভিস দিয়ে চলে। প্রথমবার চালু হলে runner নিজেই প্যাকেজসহ Python আর Node-এর image বানায়, এতে কয়েক মিনিট লাগে।
+
+প্রতিবার কোড চলে একটা নতুন কন্টেইনারে, যা কাজ শেষে মুছে যায়। প্রতিটা কন্টেইনারে এই নিরাপত্তাগুলো থাকে:
+
+- ইন্টারনেট বন্ধ।
+- root না, সাধারণ ইউজার হিসেবে চলে, আর সব বিশেষ ক্ষমতা (capability) বাদ।
+- ফাইল-সিস্টেম read-only। লেখা যায় শুধু ছোট দুটো জায়গায় (`/work`, `/tmp`)।
+- সময়ের সীমা (ডিফল্ট ২০ সেকেন্ড), মেমোরি (৫১২ MB), CPU (১), process (১২৮), আর আউটপুটের সীমা।
+- একসাথে কয়টা চলবে তার সীমা, আর একজন মিনিটে কয়বার চালাতে পারবে তার সীমা।
+
+⚠️ **সতর্কতা:**
+- runner-এর কাছে Docker socket থাকে, মানে সার্ভারের ওপর পুরো নিয়ন্ত্রণ। তাই এর কোনো port কখনো বাইরে খুলবেন না। এখনকার compose ফাইলে খোলা নেই।
+- আরও নিরাপদ করতে VPS-এ [gVisor](https://gvisor.dev/docs/user_guide/install/) install করে `.env`-এ `SANDBOX_RUNTIME=runsc` দিন।
+- CodyZen পাবলিক করার আগে runner-টা আলাদা একটা ছোট VPS-এ রাখাই সবচেয়ে ভালো।
+
+sandbox-এ যা যা আছে (ইন্টারনেট বন্ধ, তাই `pip`/`npm install` চলে না):
+
+| | ভার্সন আর আগে থেকে থাকা প্যাকেজ |
+|---|---|
+| Python | 3.12: requests, numpy, pandas, flask, fastapi, pydantic, pytest, beautifulsoup4, pyyaml, rich, python-dateutil |
+| Node.js | 22: express, lodash, axios, dayjs, uuid, jest, typescript, ts-node (`require` দিয়ে) |
+
+প্যাকেজ বদলাতে `runner/images/`-এর Dockerfile বদলান, তারপর image-এর ভার্সন (`:1` → `:2`) বাড়িয়ে runner আবার চালু করুন।
+
+---
+
+## ২. Android অ্যাপ (APK)
+
+### সহজ উপায়: GitHub নিজেই APK বানাবে
+
+১. GitHub-এ repo খুলে **Settings → Secrets and variables → Actions → Variables** এ যান। একটা variable যোগ করুন: নাম `CODYZEN_SERVER`, মান `https://আপনার-ডোমেইন`।
+
+২. **Actions** ট্যাবে গিয়ে **Build APK** বেছে নিন, তারপর **Run workflow** চাপুন।
+
+৩. কাজ শেষ হলে সেই run খুলুন। **Artifacts** অংশে **codyzen-apk** ডাউনলোড করুন, unzip করুন, তারপর ফোনে install করুন।
+
+অ্যাপের ভেতরের মেনুতে **সার্ভারের ঠিকানা** অপশন আছে, সেখান থেকে পরেও ঠিকানা বদলানো যায়।
+
+### নিজের PC-তে বানাতে চাইলে
+
+Flutter আর Android Studio install থাকতে হবে।
+
+```bash
+cd app
+```
+
+```bash
+flutter build apk --release --dart-define=CODYZEN_SERVER=https://আপনার-ডোমেইন
+```
+
+APK তৈরি হবে এখানে: `app/build/app/outputs/flutter-apk/app-release.apk`
+
+**Play Store-এ দেওয়ার আগে:** এখন APK debug key দিয়ে sign করা হয়, যা নিজে install করার জন্য ঠিক আছে। Play Store-এর জন্য নিজের release key বানাতে হবে।
+
+---
+
+## ৩. নিজের PC-তে টেস্ট করা (ঐচ্ছিক)
+
+১. [Ollama](https://ollama.com) install করে মডেল নামান:
+
+```bash
+ollama pull qwen2.5-coder:1.5b
+```
+
+২. সার্ভারের প্যাকেজ install করুন:
+
+```bash
+pip install -r server/requirements.txt
+```
+
+৩. সার্ভার চালু করুন:
+
+```bash
+uvicorn server.main:app --port 8000
+```
+
+ব্রাউজারে `http://localhost:8000` খুলুন। Android emulator থেকে অ্যাপ এই সার্ভারে নিজে থেকেই (`10.0.2.2:8000`) যুক্ত হবে।
+
+---
+
+## ৪. নিজের মডেল ট্রেন করা শেখা
+
+`training/` ফোল্ডারে শূন্য থেকে লেখা Mini GPT আছে, ব্যাখ্যা বাংলায়। বিস্তারিত দেখুন `training/README.md`-এ।
+
+## রোডম্যাপ
+
+- [x] শূন্য থেকে Mini GPT (`training/`)
+- [x] CodyZen সার্ভার, website আর Android অ্যাপ
+- [x] মডেল পরিবার: Spark, Flow, Summit, আর মডেল বেছে নেওয়ার মেনু
+- [x] Chat মোড (HTML গেম চালানো) আর Code মোড (প্রজেক্ট বিল্ডার, ZIP, প্রিভিউ)
+- [x] Code মোডের editor: ফাইল ট্রি, ট্যাব, আপলোড, AI আপনার edit দেখে
+- [x] Code মোডের sandbox: Run বোতাম, টার্মিনাল, input, "Fix with CodyZen"
+- [x] Code মোডের Agent: কোড লেখা, sandbox-এ চালানো, error দেখে নিজেই ঠিক করা (৪ বার পর্যন্ত)
+- [ ] Code মোডের পরের ধাপ: বড় প্রজেক্ট বোঝা, GitHub আর deploy ([রোডম্যাপ](docs/roadmap.md))
+- [ ] প্ল্যান আর পেমেন্ট: লগইন, প্রতিদিনের সীমা, Razorpay / bKash
+- [ ] BPE tokenizer
+- [ ] কোড আর বহুভাষার ডেটা জোগাড়
+- [ ] LoRA দিয়ে fine-tune করে নিজের CodyZen মডেল
+- [ ] CodyZen Think: reasoning আর RL
+- [ ] CodyZen Memory: RAG আর vector database
+- [ ] CodyZen Fix: কোড চালিয়ে error ঠিক করার agent

@@ -1,0 +1,68 @@
+# CodyZen AI — VPS-এ এক কমান্ডে চালু:  docker compose up -d
+#
+# ৪টা অংশ:
+#   ollama — মডেল চালায় (আপনার নিজের সার্ভারে, কোনো বাইরের API নেই)
+#   server — CodyZen API + website; চালু মডেলগুলো প্রথমবার নিজেই ডাউনলোড করে
+#   runner — Code মোডের "Run": প্রতিবার আলাদা, ইন্টারনেট-ছাড়া কন্টেইনারে কোড চালায়
+#   caddy  — HTTPS (ফ্রি SSL সার্টিফিকেট নিজে নিজে নেয়)
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    environment:
+      - OLLAMA_KEEP_ALIVE=24h   # মডেল মেমোরিতে রেখে দেওয়া, যাতে প্রতিবার লোড না হয়
+
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    depends_on: [ollama]
+    environment:
+      - OLLAMA_URL=http://ollama:11434
+      - CODYZEN_ENABLED=${CODYZEN_ENABLED:-spark}
+      - SPARK_BASE=${SPARK_BASE:-qwen2.5-coder:1.5b}
+      - FLOW_BASE=${FLOW_BASE:-qwen2.5-coder:7b}
+      - SUMMIT_BASE=${SUMMIT_BASE:-qwen2.5-coder:32b}
+      - RATE_LIMIT_PER_MIN=${RATE_LIMIT_PER_MIN:-20}
+      - PLANS_ENABLED=${PLANS_ENABLED:-0}
+      - RUNNER_URL=http://runner:8001
+      - RUN_RATE_PER_MIN=${RUN_RATE_PER_MIN:-30}
+      - NUM_CTX=${NUM_CTX:-8192}
+
+  # ⚠️ runner-এর কাছে Docker socket থাকে (মানে সার্ভারের ওপর পুরো নিয়ন্ত্রণ)।
+  # তাই এর কোনো port বাইরে খোলা নেই — শুধু server ভেতর থেকে ডাকে।
+  # আরও নিরাপদ করতে VPS-এ gVisor ইনস্টল করে .env-এ SANDBOX_RUNTIME=runsc দিন।
+  runner:
+    build:
+      context: .
+      dockerfile: runner/Dockerfile
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - RUN_TIMEOUT=${RUN_TIMEOUT:-20}
+      - RUN_MEMORY=${RUN_MEMORY:-512m}
+      - RUN_CPUS=${RUN_CPUS:-1}
+      - RUN_CONCURRENCY=${RUN_CONCURRENCY:-4}
+      - SANDBOX_RUNTIME=${SANDBOX_RUNTIME:-runc}
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [server]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - CODYZEN_DOMAIN=${CODYZEN_DOMAIN:-:80}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+
+volumes:
+  ollama:
+  caddy_data:
